@@ -7,3 +7,8 @@ ml/data/
 build/
 .venv/
 __pycache__/
+# generated interoperability fixture: keep only its README (the scripts are in tests/interop/)
+/fixtures/*
+!/fixtures/group4/
+/fixtures/group4/*
+!/fixtures/group4/README.md
