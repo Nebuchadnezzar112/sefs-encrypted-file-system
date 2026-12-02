@@ -9,7 +9,8 @@ better than its individual models?
 
 ## Current status
 - Part 1 (authentication): DONE. src/sefs_auth.c, src/sefs_format.c, tests/test_auth.c. 52 tests pass, valgrind clean.
-- Next: Part 2 (simplified SEFS).
+- Part 2 (simplified SEFS): DONE. src/sefs_fs.c, src/sefs_keygen.c, tests/test_fs.c. 150 tests pass, valgrind clean. Git tag part2-simplified.
+- Next: Part 3 (full SEFS, many chunks per file).
 
 ## Environment
 Windows + WSL2 Ubuntu. Project at ~/sefs-group4. Build with `make`, `make test`, `make valgrind`, `make clean`.
