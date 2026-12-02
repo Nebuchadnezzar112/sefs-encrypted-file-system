@@ -1,0 +1,9 @@
+# never commit secrets or generated data
+passwd
+*.key
+master_key*
+store/
+ml/data/
+build/
+.venv/
+__pycache__/
