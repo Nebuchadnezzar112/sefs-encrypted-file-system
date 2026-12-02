@@ -343,9 +343,10 @@ static void test_round_trip(void)
         CHECK(delete_file(ALICE, APASS, "data.bin") == 1, "delete before next size");
     }
     put("big.bin", in, 1025);
-    CHECK(encrypt_file(ALICE, APASS, "big.bin") == -1,  "1025 bytes rejected");
-    CHECK(file_size(ALICE, APASS, "big.bin") == -1 && find_chunks(path, sizeof path) == 0,
-          "nothing left behind");
+    CHECK(encrypt_file(ALICE, APASS, "big.bin") == 1,   "1025 bytes accepted (Part 3)");
+    CHECK(file_size(ALICE, APASS, "big.bin") == 1025 && find_chunks(path, sizeof path) == 2,
+          "1025 bytes stored in two chunks (Part 3)");
+    MUST(delete_file(ALICE, APASS, "big.bin") == 1);
     CHECK(encrypt_file(ALICE, APASS, "missing.bin") == -1, "missing plaintext file rejected");
 
     put("data.bin", "first version", 13);
@@ -408,12 +409,12 @@ static void test_write(void)
     CHECK(write_to_file(ALICE, APASS, "w.txt", -1, "x") == -1, "negative position rejected");
     CHECK(write_to_file(ALICE, APASS, "w.txt", 0, NULL) == -1, "NULL content rejected");
     memset(big, 'z', sizeof big);
-    big[1024 - 19 + 1] = '\0';
-    CHECK(write_to_file(ALICE, APASS, "w.txt", 19, big) == -1 &&
-          content_is("w.txt", ">> Hello, big World"), "growing to 1025 rejected, content kept");
     big[1024 - 19] = '\0';
     CHECK(write_to_file(ALICE, APASS, "w.txt", 19, big) == 1 &&
           file_size(ALICE, APASS, "w.txt") == 1024, "growing to exactly 1024 works");
+    CHECK(write_to_file(ALICE, APASS, "w.txt", 1024, "z") == 1 &&
+          file_size(ALICE, APASS, "w.txt") == 1025 && find_chunks(chunk1, sizeof chunk1) == 2,
+          "growing to 1025 adds a second chunk (Part 3)");
     CHECK(file_integrity_check(ALICE, APASS, "w.txt") == 1 && system_health_check() == 1,
           "integrity and health OK after writes");
     teardown();

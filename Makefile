@@ -10,7 +10,7 @@ LDLIBS  = -lcrypto
 
 SRC     = src/sefs_format.c src/sefs_auth.c src/sefs_fs.c
 OBJ     = $(SRC:src/%.c=build/%.o)
-TESTS   = build/test_auth build/test_fs
+TESTS   = build/test_auth build/test_fs build/test_full
 TOOLS   = build/sefs_keygen
 
 all: $(OBJ) $(TOOLS)

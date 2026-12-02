@@ -1,5 +1,5 @@
 /*
- * sefs_fs.c - SEFS Part 2: simplified encrypted file system (one chunk per file).
+ * sefs_fs.c - SEFS Parts 2 and 3: encrypted file system, files are chains of chunks.
  *
  * No byte layouts here: those live in sefs_format.c. This file does the storage,
  * the encryption (OpenSSL EVP), the integrity checks and the access control.
@@ -429,6 +429,8 @@ static int open_meta(const char *filename, file_ctx *c)
     if (rc == 1)
         rc = sefs_meta_decode(plain, c->old_meta_len, &c->meta);
     wipe_free(plain, c->old_meta_len);
+    if (rc == 1 && c->meta.size > SEFS_MAX_FILE_SIZE)
+        rc = -1;
     return rc;
 }
 
@@ -468,50 +470,82 @@ static int prepare_new(const char *u, const char *filename, file_ctx *c)
 
 /* ------------------------------------------------------------------ chunk content */
 
-/*
- * Verifies the chunk HMAC, then decrypts the content into out.
- * The content length is m->size. The caller wipes out.
- */
-static int load_content(const sefs_meta *m, unsigned char out[SEFS_CHUNK_DATA])
+/* How many chunks a file of this size needs: size / 1024 rounded up. */
+static size_t chunks_for(size_t size)
 {
+    return (size + SEFS_CHUNK_SIZE - 1) / SEFS_CHUNK_SIZE;
+}
+
+/*
+ * Reads chunk number i and checks it completely: HMAC first, then that it points to the
+ * chunk that follows in the meta, and that it is full (or, for the last one, that it holds
+ * exactly the rest of the file). Nothing is decrypted here.
+ */
+static int open_chunk(const sefs_meta *m, uint32_t i, sefs_chunk *chunk)
+{
+    const sefs_chunk_entry *e = &m->chunks[i];
+    const int is_last = i + 1 == m->nchunks;
+    const char *next = is_last ? SEFS_NO_CHUNK : m->chunks[i + 1].name;
+    const uint64_t size = is_last ? m->size - (uint64_t)i * SEFS_CHUNK_SIZE : SEFS_CHUNK_SIZE;
     unsigned char mac[SEFS_DIGEST_LEN];
     unsigned char *raw = NULL;
     size_t len = 0;
-    sefs_chunk chunk;
-    char *path;
+    char *path = store_path(e->name, "");
     int rc = -1;
 
-    if (m->nchunks == 0)
-        return 1;
-    if (m->nchunks != 1)                         /* simplified SEFS: one chunk only */
-        return -1;
-
-    path = store_path(m->chunks[0].name, "");
     if (path == NULL)
         return -1;
     if (read_whole(path, SEFS_CHUNK_FILE_LEN, &raw, &len) == 1 && len == SEFS_CHUNK_FILE_LEN &&
-        chunk_hmac(m->chunks[0].key, raw, mac) == 1 &&
-        CRYPTO_memcmp(mac, m->chunks[0].hmac, SEFS_DIGEST_LEN) == 0 &&
-        sefs_chunk_decode(raw, len, &chunk) == 1 &&
-        chunk.size == m->size && strcmp(chunk.next, SEFS_NO_CHUNK) == 0)
-        rc = aes_ctr(m->chunks[0].key, chunk.iv, chunk.ciphertext, SEFS_CHUNK_DATA, out);
+        chunk_hmac(e->key, raw, mac) == 1 && CRYPTO_memcmp(mac, e->hmac, SEFS_DIGEST_LEN) == 0 &&
+        sefs_chunk_decode(raw, len, chunk) == 1 &&
+        chunk->size == size && strcmp(chunk->next, next) == 0)
+        rc = 1;
     free(raw);
     free(path);
     return rc;
 }
 
-/* Builds the chunk file bytes for content: zero padding, NEW random IV, encryption. */
-static int build_chunk(const unsigned char key[SEFS_KEY_LEN], const unsigned char *content,
-                       size_t len, unsigned char raw[SEFS_CHUNK_FILE_LEN])
+/* Checks every chunk of the file, in chain order. */
+static int check_chunks(const sefs_meta *m)
 {
-    unsigned char padded[SEFS_CHUNK_DATA] = {0};
+    sefs_chunk chunk;
+    uint32_t i;
+
+    for (i = 0; i < m->nchunks; i++)
+        if (open_chunk(m, i, &chunk) != 1)
+            return -1;
+    return 1;
+}
+
+/*
+ * Verifies and decrypts chunks first .. end-1 into out, which must hold 1024 bytes for each
+ * of them (the last chunk brings its zero padding along). The caller wipes out.
+ */
+static int load_range(const sefs_meta *m, size_t first, size_t end, unsigned char *out)
+{
+    sefs_chunk chunk;
+    size_t i;
+
+    for (i = first; i < end; i++, out += SEFS_CHUNK_SIZE)
+        if (open_chunk(m, (uint32_t)i, &chunk) != 1 ||
+            aes_ctr(m->chunks[i].key, chunk.iv, chunk.ciphertext, SEFS_CHUNK_SIZE, out) != 1)
+            return -1;
+    return 1;
+}
+
+/* Builds the chunk file bytes for content: zero padding, NEW random IV, encryption. */
+static int build_chunk(const unsigned char key[SEFS_KEY_LEN], const char *next,
+                       const unsigned char *content, size_t len,
+                       unsigned char raw[SEFS_CHUNK_FILE_LEN])
+{
+    unsigned char padded[SEFS_CHUNK_SIZE] = {0};
     sefs_chunk chunk;
     int rc = -1;
 
     memset(&chunk, 0, sizeof chunk);
     memcpy(padded, content, len);
     chunk.size = (uint32_t)len;
-    snprintf(chunk.next, sizeof chunk.next, "%s", SEFS_NO_CHUNK);
+    snprintf(chunk.next, sizeof chunk.next, "%s", next);
     if (RAND_bytes(chunk.iv, SEFS_IV_LEN) == 1 &&
         aes_ctr(key, chunk.iv, padded, sizeof padded, chunk.ciphertext) == 1)
         rc = sefs_chunk_encode(&chunk, raw);
@@ -519,7 +553,7 @@ static int build_chunk(const unsigned char key[SEFS_KEY_LEN], const unsigned cha
     return rc;
 }
 
-/* Encrypts c->meta and saves it; digest receives the SHA-256 of the bytes on disk. */
+/* Encrypts the meta and saves it; digest receives the SHA-256 of the bytes on disk. */
 static int save_meta(const char *path, const sefs_meta *m, unsigned char digest[SEFS_DIGEST_LEN])
 {
     unsigned char *plain = NULL, *enc = NULL;
@@ -536,68 +570,115 @@ static int save_meta(const char *path, const sefs_meta *m, unsigned char digest[
     return rc;
 }
 
+/* Makes the renames done so far durable, so the write order also holds after a power cut. */
+static int sync_store(void)
+{
+    int fd = open(sefs_store_dir(), O_RDONLY | O_DIRECTORY);
+    int ok;
+
+    if (fd < 0)
+        return -1;
+    ok = fsync(fd) == 0;
+    if (close(fd) != 0)
+        ok = 0;
+    return ok ? 1 : -1;
+}
+
 /*
- * Makes `content` the new content of the file: writes chunk, then meta, then sefs.list.
- * An existing chunk keeps its name and key and gets a new IV.
- * If a later step fails, the earlier ones are undone (best effort).
+ * Gives c->meta room for `need` chunks. Existing chunks keep their name and key, in order;
+ * extra ones get a new random name and key. The old array is handed back in *old.
  */
-static int store_content(const char *filename, file_ctx *c,
-                         const unsigned char *content, size_t len)
+static int plan_chunks(sefs_meta *m, size_t need, sefs_chunk_entry **old, size_t *old_n)
+{
+    sefs_chunk_entry *e = NULL;
+    size_t keep = m->nchunks < need ? m->nchunks : need, i;
+
+    if (need > 0) {
+        e = calloc(need, sizeof *e);
+        if (e == NULL)
+            return -1;
+        if (keep > 0)
+            memcpy(e, m->chunks, keep * sizeof *e);
+        for (i = keep; i < need; i++)
+            if (random_chunk_name(e[i].name) != 1 || RAND_bytes(e[i].key, SEFS_KEY_LEN) != 1) {
+                wipe_free(e, need * sizeof *e);
+                return -1;
+            }
+    }
+    *old = m->chunks;
+    *old_n = m->nchunks;
+    m->chunks = e;
+    m->nchunks = (uint32_t)need;
+    snprintf(m->start, sizeof m->start, "%s", need > 0 ? e[0].name : SEFS_NO_CHUNK);
+    snprintf(m->end, sizeof m->end, "%s", need > 0 ? e[need - 1].name : SEFS_NO_CHUNK);
+    return 1;
+}
+
+/* The bytes a chunk file had before we replaced it (data == NULL: there was no file). */
+typedef struct {
+    unsigned char *data;
+    size_t         len;
+} backup;
+
+/*
+ * Keeps chunks 0 .. first-1 exactly as they are and makes `tail` the file content from byte
+ * first * 1024 onwards. If first > 0, the caller guarantees that chunk first-1 is full and
+ * that its "next" stays right: either chunk `first` exists already, or the tail is empty.
+ *
+ * Order on disk: chunks (last one first, so new chunks exist before an old one is touched),
+ * then meta, then sefs.list, and only then are left-over chunks deleted.
+ * If a step before sefs.list fails, the earlier ones are undone (best effort).
+ */
+static int store_tail(const char *filename, file_ctx *c, size_t first,
+                      const unsigned char *tail, size_t tail_len)
 {
     unsigned char raw[SEFS_CHUNK_FILE_LEN], digest[SEFS_DIGEST_LEN];
-    unsigned char *old_chunk = NULL;
-    size_t old_chunk_len = 0;
-    char *meta_path = NULL, *chunk_path = NULL;
-    int had_chunk = c->meta.nchunks > 0;
-    int chunk_written = 0, meta_written = 0, committed = 0, rc = -1;
+    sefs_chunk_entry *old = NULL;
+    backup *saved = NULL;
+    char *meta_path = NULL, *path = NULL;
+    size_t old_n = 0, need, i, written;          /* chunks written .. need-1 are replaced */
+    int meta_written = 0, committed = 0, rc = -1;
 
-    if (len > SEFS_SIMPLE_MAX_FILE_SIZE || c->meta.nchunks > 1)
+    if (first > SEFS_MAX_FILE_SIZE / SEFS_CHUNK_SIZE ||
+        tail_len > SEFS_MAX_FILE_SIZE - first * SEFS_CHUNK_SIZE)
         return -1;
+    need = first + chunks_for(tail_len);
+    written = need;
+    if (plan_chunks(&c->meta, need, &old, &old_n) != 1)
+        return -1;
+    c->meta.size = first * SEFS_CHUNK_SIZE + tail_len;
 
-    if (!had_chunk && len > 0) {                 /* first content: new chunk name and key */
-        c->meta.chunks = calloc(1, sizeof *c->meta.chunks);
-        if (c->meta.chunks == NULL)
-            return -1;
-        c->meta.nchunks = 1;
-        if (random_chunk_name(c->meta.chunks[0].name) != 1 ||
-            RAND_bytes(c->meta.chunks[0].key, SEFS_KEY_LEN) != 1)
-            return -1;
-        memcpy(c->meta.start, c->meta.chunks[0].name, sizeof c->meta.start);
-        memcpy(c->meta.end, c->meta.chunks[0].name, sizeof c->meta.end);
-    }
-
+    saved = calloc(need - first + 1, sizeof *saved);     /* + 1: never a zero-size request */
     meta_path = store_path(filename, SEFS_META_SUFFIX);
-    if (meta_path == NULL)
+    if (saved == NULL || meta_path == NULL)
         goto done;
-    if (c->meta.nchunks > 0) {
-        chunk_path = store_path(c->meta.chunks[0].name, "");
-        if (chunk_path == NULL)
-            goto done;
-    }
 
-    if (len > 0) {
-        if (had_chunk &&                         /* keep a copy so we can undo */
-            read_whole(chunk_path, MAX_STORE_FILE, &old_chunk, &old_chunk_len) < 0)
+    for (i = need; i-- > first; ) {
+        sefs_chunk_entry *e = &c->meta.chunks[i];
+        const char *next = i + 1 < need ? c->meta.chunks[i + 1].name : SEFS_NO_CHUNK;
+        size_t offset = (i - first) * SEFS_CHUNK_SIZE;
+        size_t n = tail_len - offset < SEFS_CHUNK_SIZE ? tail_len - offset : SEFS_CHUNK_SIZE;
+        backup *b = &saved[i - first];
+
+        free(path);
+        path = store_path(e->name, "");
+        if (path == NULL)
             goto done;
-        if (build_chunk(c->meta.chunks[0].key, content, len, raw) != 1 ||
-            chunk_hmac(c->meta.chunks[0].key, raw, c->meta.chunks[0].hmac) != 1 ||
-            write_atomic(chunk_path, raw, sizeof raw) != 1)
+        if (i < old_n && read_whole(path, MAX_STORE_FILE, &b->data, &b->len) < 0)
             goto done;
-        chunk_written = 1;
-    } else {                                     /* empty file: no chunks */
-        sefs_chunk_entry *old = c->meta.chunks;
-        if (old != NULL)
-            wipe_free(old, sizeof *old);
-        c->meta.chunks = NULL;
-        c->meta.nchunks = 0;
-        snprintf(c->meta.start, sizeof c->meta.start, "%s", SEFS_NO_CHUNK);
-        snprintf(c->meta.end, sizeof c->meta.end, "%s", SEFS_NO_CHUNK);
+        if (build_chunk(e->key, next, tail + offset, n, raw) != 1 ||
+            chunk_hmac(e->key, raw, e->hmac) != 1 || write_atomic(path, raw, sizeof raw) != 1)
+            goto done;
+        written = i;
     }
-    c->meta.size = len;
+    if (sync_store() != 1)
+        goto done;
 
     if (save_meta(meta_path, &c->meta, digest) != 1)
         goto done;
     meta_written = 1;
+    if (sync_store() != 1)
+        goto done;
 
     if (c->is_new) {
         if (list_add(&c->list, filename, digest) != 1)
@@ -608,18 +689,26 @@ static int store_content(const char *filename, file_ctx *c,
     if (list_save(&c->list) != 1)
         goto done;
     committed = 1;                               /* from here on there is nothing to undo */
-    rc = 1;
 
-    if (len == 0 && chunk_path != NULL)          /* the old chunk is no longer referenced */
-        if (unlink(chunk_path) != 0 && errno != ENOENT)
+    rc = sync_store();
+    for (i = need; i < old_n && rc == 1; i++) {  /* chunks the file no longer uses */
+        free(path);
+        path = store_path(old[i].name, "");
+        if (path == NULL || (unlink(path) != 0 && errno != ENOENT))
             rc = -1;
+    }
 
 done:
-    if (!committed && chunk_written) {
-        if (old_chunk != NULL)
-            (void)write_atomic(chunk_path, old_chunk, old_chunk_len);
+    for (i = written; !committed && i < need; i++) {
+        const backup *b = &saved[i - first];
+        free(path);
+        path = store_path(c->meta.chunks[i].name, "");
+        if (path == NULL)
+            continue;
+        if (b->data != NULL)
+            (void)write_atomic(path, b->data, b->len);
         else
-            unlink(chunk_path);
+            unlink(path);
     }
     if (!committed && meta_written) {
         if (c->is_new)
@@ -627,9 +716,12 @@ done:
         else
             (void)write_atomic(meta_path, c->old_meta, c->old_meta_len);
     }
-    free(old_chunk);
+    for (i = 0; saved != NULL && i < need - first; i++)
+        free(saved[i].data);
+    free(saved);
+    wipe_free(old, old_n * sizeof *old);
     free(meta_path);
-    free(chunk_path);
+    free(path);
     return rc;
 }
 
@@ -644,7 +736,7 @@ int create_file(const char *u, const char *p, const char *filename)
         return SEFS_ERROR;
     if (list_load(&c.list) == 1 && list_find(&c.list, filename) == c.list.count &&
         prepare_new(u, filename, &c) == 1)
-        rc = store_content(filename, &c, NULL, 0);
+        rc = store_tail(filename, &c, 0, NULL, 0);
     ctx_free(&c);
     return rc;
 }
@@ -694,7 +786,7 @@ int encrypt_file(const char *u, const char *p, const char *filename)
     /* Never treat SEFS's own files (master.key, passwd) as user input. */
     if (parent_in_store(filename) != 0)
         return SEFS_ERROR;
-    if (read_whole(filename, SEFS_SIMPLE_MAX_FILE_SIZE, &content, &len) != 1)
+    if (read_whole(filename, SEFS_MAX_FILE_SIZE, &content, &len) != 1)
         return SEFS_ERROR;
 
     if (list_load(&c.list) != 1)
@@ -705,7 +797,7 @@ int encrypt_file(const char *u, const char *p, const char *filename)
     } else if (open_meta(filename, &c) != 1 || strcmp(c.meta.owner, u) != 0) {
         goto done;
     }
-    rc = store_content(filename, &c, content, len);
+    rc = store_tail(filename, &c, 0, content, len);
 done:
     wipe_free(content, len);
     ctx_free(&c);
@@ -715,16 +807,23 @@ done:
 int decrypt_file(const char *u, const char *p, const char *filename, const char *pfilename)
 {
     file_ctx c = {0};
-    unsigned char content[SEFS_CHUNK_DATA];
+    unsigned char *content = NULL;
+    size_t cap = 0;
     int rc = -1;
 
     if (pfilename == NULL || pfilename[0] == '\0')
         return SEFS_ERROR;
-    if (open_owned(u, p, filename, &c) == 1 &&
-        parent_in_store(pfilename) == 0 &&       /* no plaintext in the store */
-        load_content(&c.meta, content) == 1)
+    if (open_owned(u, p, filename, &c) != 1 ||
+        parent_in_store(pfilename) != 0)         /* no plaintext in the store */
+        goto done;
+
+    cap = (size_t)c.meta.nchunks * SEFS_CHUNK_SIZE + 1;
+    content = malloc(cap);
+    /* every chunk is verified before the first plaintext byte is written */
+    if (content != NULL && load_range(&c.meta, 0, c.meta.nchunks, content) == 1)
         rc = write_atomic(pfilename, content, (size_t)c.meta.size);
-    OPENSSL_cleanse(content, sizeof content);
+done:
+    wipe_free(content, cap);
     ctx_free(&c);
     return rc;
 }
@@ -732,23 +831,34 @@ int decrypt_file(const char *u, const char *p, const char *filename, const char 
 char *read_from_file(const char *u, const char *p, const char *filename, int position, int len)
 {
     file_ctx c = {0};
-    unsigned char content[SEFS_CHUNK_DATA];
+    unsigned char *buf = NULL;
     char *result = NULL;
+    size_t pos, n, first, end, cap = 0;
 
     if (position < 0 || len < 0)
         return NULL;
-    if (open_owned(u, p, filename, &c) == 1 && (uint64_t)position <= c.meta.size &&
-        load_content(&c.meta, content) == 1) {
-        size_t available = (size_t)c.meta.size - (size_t)position;
-        size_t n = (size_t)len < available ? (size_t)len : available;
-        result = malloc(n + 1);
-        if (result != NULL) {
-            if (n > 0)
-                memcpy(result, content + position, n);
-            result[n] = '\0';
-        }
+    pos = (size_t)position;
+    if (open_owned(u, p, filename, &c) != 1 || pos > c.meta.size)
+        goto done;
+
+    n = (size_t)c.meta.size - pos;
+    if ((size_t)len < n)
+        n = (size_t)len;
+    first = pos / SEFS_CHUNK_SIZE;               /* only the chunks that overlap the range */
+    end = n > 0 ? chunks_for(pos + n) : first;
+
+    cap = (end - first) * SEFS_CHUNK_SIZE + 1;
+    buf = malloc(cap);
+    if (buf == NULL || load_range(&c.meta, first, end, buf) != 1)
+        goto done;
+    result = malloc(n + 1);
+    if (result != NULL) {
+        if (n > 0)
+            memcpy(result, buf + (pos - first * SEFS_CHUNK_SIZE), n);
+        result[n] = '\0';
     }
-    OPENSSL_cleanse(content, sizeof content);
+done:
+    wipe_free(buf, cap);
     ctx_free(&c);
     return result;
 }
@@ -757,8 +867,8 @@ int write_to_file(const char *u, const char *p, const char *filename, int positi
                   const char *newcontent)
 {
     file_ctx c = {0};
-    unsigned char content[SEFS_CHUNK_DATA];
-    size_t add, size, pos;
+    unsigned char *tail = NULL;
+    size_t add, size, pos, first, base, cap = 0;
     int rc = -1;
 
     if (position < 0 || newcontent == NULL)
@@ -766,17 +876,31 @@ int write_to_file(const char *u, const char *p, const char *filename, int positi
     add = strlen(newcontent);
     pos = (size_t)position;
 
-    if (open_owned(u, p, filename, &c) != 1 || load_content(&c.meta, content) != 1)
+    if (open_owned(u, p, filename, &c) != 1)
         goto done;
-    size = (size_t)c.meta.size;
-    if (pos > size || add > SEFS_SIMPLE_MAX_FILE_SIZE - size)
+    size = (size_t)c.meta.size;                  /* open_meta checked it against the cap */
+    if (pos > size || add > SEFS_MAX_FILE_SIZE - size)
         goto done;
 
-    memmove(content + pos + add, content + pos, size - pos);   /* shift what follows */
-    memcpy(content + pos, newcontent, add);
-    rc = store_content(filename, &c, content, size + add);
+    /*
+     * Everything before chunk `first` stays untouched on disk. One special case: when we
+     * append after a completely full last chunk, that chunk's "next" must change from NULL
+     * to the new chunk, so it has to be rewritten too.
+     */
+    first = pos / SEFS_CHUNK_SIZE;
+    if (add > 0 && first > 0 && first == c.meta.nchunks)
+        first--;
+    base = first * SEFS_CHUNK_SIZE;
+
+    cap = (c.meta.nchunks - first) * SEFS_CHUNK_SIZE + add + 1;
+    tail = malloc(cap);
+    if (tail == NULL || load_range(&c.meta, first, c.meta.nchunks, tail) != 1)
+        goto done;
+    memmove(tail + (pos - base) + add, tail + (pos - base), size - pos);   /* shift what follows */
+    memcpy(tail + (pos - base), newcontent, add);
+    rc = store_tail(filename, &c, first, tail, size - base + add);
 done:
-    OPENSSL_cleanse(content, sizeof content);
+    wipe_free(tail, cap);
     ctx_free(&c);
     return rc;
 }
@@ -795,12 +919,10 @@ int file_size(const char *u, const char *p, const char *filename)
 int file_integrity_check(const char *u, const char *p, const char *filename)
 {
     file_ctx c = {0};
-    unsigned char content[SEFS_CHUNK_DATA];
     int rc = -1;
 
     if (open_owned(u, p, filename, &c) == 1)     /* verifies the meta digest */
-        rc = load_content(&c.meta, content);     /* verifies the chunk HMAC  */
-    OPENSSL_cleanse(content, sizeof content);
+        rc = check_chunks(&c.meta);              /* verifies every chunk and the chain */
     ctx_free(&c);
     return rc;
 }
@@ -830,7 +952,7 @@ static int no_meta_files(void)
 int system_health_check(void)
 {
     file_list list;
-    unsigned char probe = 0, content[SEFS_CHUNK_DATA];
+    unsigned char probe = 0;
     size_t i;
     int rc = 1;
 
@@ -844,11 +966,10 @@ int system_health_check(void)
     for (i = 0; i < list.count && rc == 1; i++) {
         file_ctx c = {0};
         if (list_load(&c.list) != 1 || open_meta(list.items[i].name, &c) != 1 ||
-            load_content(&c.meta, content) != 1)
+            check_chunks(&c.meta) != 1)
             rc = -1;
         ctx_free(&c);
     }
-    OPENSSL_cleanse(content, sizeof content);
     free(list.items);
     return rc;
 }

@@ -10,8 +10,7 @@
   (EncFS/eCryptfs audits, Hornby 2014a/b); constant-time hash comparison (CRYPTO_memcmp);
   memory wiping (OPENSSL_cleanse); atomic passwd rewrite via temp file + rename()
   (as gocryptfs does for password changes); passwd file mode 0600.
-- **Human checks:** [student to fill in: read each function, ran `make test` and
-  `make valgrind` on own machine, results: ...]
+- **Human checks:** Ran make test (52 passed, 0 failed) and make valgrind (clean for test_auth) on my own WSL Ubuntu machine, 2 Dec 2026.
 
 ## 2026-12-02 - Phase 2: simplified SEFS (Part 2, one chunk per file)
 - **Tool:** Claude Code (Anthropic, Claude Opus 5.5).
@@ -38,5 +37,33 @@
   - Chunk, meta and sefs.list are each replaced atomically, but not as a group. A crash in between
     can leave a file that fails its integrity check, with no automatic repair. There is no locking
     between processes running at the same time.
-- **Human checks:** [student to fill in: read each function, ran `make test` and
-  `make valgrind` on own machine, results: ...]
+- **Human checks:** Ran make test (test_fs: 150 passed, 0 failed) and make valgrind (clean for test_auth and test_fs) on WSL Ubuntu, 2 Dec 2026. Confirmed Part 1 files unchanged (git diff empty) and no keys or store data in git status. Reviewed the Part 2 plan before approval.
+
+
+## 2026-12-02 - Phase 3: full SEFS (Part 3, many chunks per file)
+- **Tool:** Claude Code (Anthropic, Claude Opus 5.5).
+- **Asked:** extend src/sefs_fs.c to many chunks per file (same 9 functions and signatures), with
+  partial reads, append/insert that leave earlier chunks untouched, chain checks and tests.
+- **Produced:** extended src/sefs_fs.c and include/sefs_fs.h; new tests/test_full.c; test_full added
+  to the Makefile. In sefs_format.h/.c SEFS_CHUNK_DATA was only renamed to SEFS_CHUNK_SIZE (no layout
+  change). src/sefs_auth.c is unchanged. Three Part 2 test cases that expected the 1024-byte limit
+  now expect success.
+- **Checked by the AI (measured):** `make test`: test_auth 52, test_fs 150, test_full 163 passed,
+  0 failed. `make valgrind`: clean for all three. Six deliberate bugs were put in a throw-away copy
+  (no next check, no size check, no HMAC check, no special case for a full last chunk, rewriting all
+  chunks, no undo); test_full failed for each of them. One-off run on this machine: encrypting a
+  16 MiB file (the cap) took 24.04 s and 1 MiB took 1.39 s; checking the 16 MiB file took 0.09 s
+  and decrypting it took 0.10 s. Encryption is probably slower because each chunk file is fsync'ed
+  (not profiled).
+- **Choices where the brief is silent (please confirm):** inserting never rewrites chunks before the
+  position, except that appending after a completely full last chunk rewrites that chunk (same name
+  and key, new IV) because its next pointer changes; reading or writing needs only the chunks
+  involved to be intact, the whole file is checked by file_integrity_check; size cap 16 MiB.
+- **Known weaknesses for the report (specification not changed; those of Phase 2 still apply):**
+  - Existing chunks are replaced in place under the same name. A crash in the middle of a write is
+    detected by the integrity check but not repaired. Undo works only for errors, not for crashes.
+  - Master IV reuse is more serious with many chunks (by reasoning, not demonstrated): chunk names
+    are visible on disk, so known text in one meta file can reveal the keystream that hides chunk
+    keys at the same offsets in another meta file.
+  - No random access insert: inserting near the start of a large file rewrites all later chunks.
+- **Human checks:** Ran make test (52 + 150 + 163 = 365 passed, 0 failed) and make valgrind (clean for test_auth, test_fs, test_full) on WSL Ubuntu, 2 Dec 2026. Confirmed Part 1 files unchanged (git diff empty) and no keys or store data in git status. Reviewed the Part 3 plan before approval.

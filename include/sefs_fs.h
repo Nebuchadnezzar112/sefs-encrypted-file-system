@@ -1,5 +1,8 @@
 /*
- * sefs_fs.h - SEFS Part 2: simplified encrypted file system (one chunk per file).
+ * sefs_fs.h - SEFS Parts 2 and 3: encrypted file system.
+ *
+ * A file of S bytes is stored as ceil(S / 1024) encrypted chunks that form a chain. A file of
+ * up to 1024 bytes has one chunk, which is exactly the simplified SEFS of Part 2.
  *
  * All data lives in the store directory: environment variable SEFS_STORE, default "store".
  * It holds passwd, master.key, sefs.list, <filename>.meta and the chunk files.
@@ -11,13 +14,15 @@
 #ifndef SEFS_FS_H
 #define SEFS_FS_H
 
-/* Simplified SEFS limit: one chunk of content per file. Part 3 replaces this. */
-#define SEFS_SIMPLE_MAX_FILE_SIZE 1024
+#include <stddef.h>
+
+/* Safety cap on the size of one file: 16 MiB = 16384 chunks. */
+#define SEFS_MAX_FILE_SIZE ((size_t)16 * 1024 * 1024)
 
 /* Create an empty file owned by u. Fails if the name is already used. */
 int create_file(const char *u, const char *p, const char *filename);
 
-/* Remove the file: list entry, meta file and chunk. */
+/* Remove the file: list entry, meta file and every chunk. */
 int delete_file(const char *u, const char *p, const char *filename);
 
 /*
@@ -35,14 +40,21 @@ int decrypt_file(const char *u, const char *p, const char *filename, const char 
  */
 char *read_from_file(const char *u, const char *p, const char *filename, int position, int len);
 
-/* Insert newcontent at position; position == file size appends, beyond that is an error. */
+/*
+ * Insert newcontent at position; position == file size appends, beyond that is an error.
+ * Chunks that lie completely before position are not rewritten (except a full last chunk
+ * when appending: its "next" must point to the new chunk).
+ */
 int write_to_file(const char *u, const char *p, const char *filename, int position,
                   const char *newcontent);
 
 /* File size in bytes, or -1. */
 int file_size(const char *u, const char *p, const char *filename);
 
-/* 1 if the meta digest matches sefs.list and the chunk HMAC is correct, otherwise -1. */
+/*
+ * 1 if the meta digest matches sefs.list, every chunk exists with a correct HMAC, the chain
+ * follows the meta order, and the chunk sizes add up to the file size. Otherwise -1.
+ */
 int file_integrity_check(const char *u, const char *p, const char *filename);
 
 /* 1 only if every file in sefs.list passes the integrity check. No login needed. */

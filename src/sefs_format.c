@@ -175,7 +175,7 @@ int sefs_chunk_encode(const sefs_chunk *c, unsigned char out[SEFS_CHUNK_FILE_LEN
 {
     unsigned char *p = out;
 
-    if (c == NULL || out == NULL || c->size > SEFS_CHUNK_DATA)
+    if (c == NULL || out == NULL || c->size > SEFS_CHUNK_SIZE)
         return -1;
     if (strcmp(c->next, SEFS_NO_CHUNK) != 0 && !sefs_chunk_name_ok(c->next))
         return -1;
@@ -190,7 +190,7 @@ int sefs_chunk_encode(const sefs_chunk *c, unsigned char out[SEFS_CHUNK_FILE_LEN
     p[2] = (unsigned char)(c->size >> 8);
     p[3] = (unsigned char)(c->size);
     p += 4;
-    memcpy(p, c->ciphertext, SEFS_CHUNK_DATA);
+    memcpy(p, c->ciphertext, SEFS_CHUNK_SIZE);
     return 1;
 }
 
@@ -210,10 +210,10 @@ int sefs_chunk_decode(const unsigned char *in, size_t len, sefs_chunk *c)
     p += SEFS_NEXT_LEN;
     c->size = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
               ((uint32_t)p[2] << 8)  |  (uint32_t)p[3];
-    if (c->size > SEFS_CHUNK_DATA)
+    if (c->size > SEFS_CHUNK_SIZE)
         return -1;
     p += 4;
-    memcpy(c->ciphertext, p, SEFS_CHUNK_DATA);
+    memcpy(c->ciphertext, p, SEFS_CHUNK_SIZE);
     return 1;
 }
 
@@ -244,7 +244,7 @@ static int meta_consistent(const sefs_meta *m)
     if (m->chunks == NULL)
         return 0;
     /* minimum number of chunks for this size */
-    if (m->size == 0 || (m->size - 1) / SEFS_CHUNK_DATA + 1 != m->nchunks)
+    if (m->size == 0 || (m->size - 1) / SEFS_CHUNK_SIZE + 1 != m->nchunks)
         return 0;
     for (i = 0; i < m->nchunks; i++)
         if (!sefs_chunk_name_ok(m->chunks[i].name))

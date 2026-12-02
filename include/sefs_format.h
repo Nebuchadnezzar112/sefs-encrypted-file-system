@@ -67,7 +67,7 @@ int sefs_passwd_parse_line(const char *line,
 #define SEFS_KEY_LEN         16              /* AES-128 key                         */
 #define SEFS_IV_LEN          16              /* AES block size                      */
 #define SEFS_DIGEST_LEN      32              /* SHA-256 and HMAC-SHA256 output      */
-#define SEFS_CHUNK_DATA      1024            /* plaintext bytes per chunk           */
+#define SEFS_CHUNK_SIZE      1024            /* plaintext bytes per chunk           */
 #define SEFS_CHUNK_NAME_MAX  20
 #define SEFS_FILENAME_MAX    64
 #define SEFS_NO_CHUNK        "NULL"          /* "no chunk" marker                   */
@@ -78,7 +78,7 @@ int sefs_passwd_parse_line(const char *line,
 // PROVISIONAL: chunk file = IV | next name (21, NUL-padded) | size (u32 BE) | ciphertext
 #define SEFS_NEXT_LEN        (SEFS_CHUNK_NAME_MAX + 1)
 #define SEFS_CHUNK_HDR_LEN   (SEFS_IV_LEN + SEFS_NEXT_LEN + 4)
-#define SEFS_CHUNK_FILE_LEN  (SEFS_CHUNK_HDR_LEN + SEFS_CHUNK_DATA)
+#define SEFS_CHUNK_FILE_LEN  (SEFS_CHUNK_HDR_LEN + SEFS_CHUNK_SIZE)
 
 /* filename ':' 64 hex '\n' '\0' */
 #define SEFS_LIST_LINE_MAX   (SEFS_FILENAME_MAX + 1 + SEFS_DIGEST_LEN * 2 + 2)
@@ -99,7 +99,7 @@ typedef struct {
     unsigned char iv[SEFS_IV_LEN];
     char          next[SEFS_NEXT_LEN];           /* next chunk name or "NULL" */
     uint32_t      size;                          /* real content bytes, 0..1024 */
-    unsigned char ciphertext[SEFS_CHUNK_DATA];
+    unsigned char ciphertext[SEFS_CHUNK_SIZE];
 } sefs_chunk;
 
 int sefs_chunk_encode(const sefs_chunk *c, unsigned char out[SEFS_CHUNK_FILE_LEN]);
