@@ -148,3 +148,71 @@
   - Timing (duration_us) and exact byte counts are metadata that could leak something about file
     sizes to whoever can read the log; the file is 0600.
 - **Human checks:** Ran make test (all suites 0 failed) and make valgrind (clean for test_auth, test_fs, test_full, test_log and every sefs subcommand) on WSL Ubuntu, 4 Dec 2026. Measured logging overhead +0.13% per small write. Confirmed no logs, keys or store data in git status. Reviewed the Phase 7 summary and its listed choices.
+
+## 2026-12-04 - Phases 8-9: Part B simulator, features, models and results
+
+- **Tool:** Claude Code (Anthropic, Claude Opus 5.5).
+- **Asked:** build Part B in Python under ml/ only (no C code or C test changes): a simulator that drives
+  the real `build/sefs` CLI (about 40 users, 21 days, roles, benign hard cases, five labelled attack
+  scenarios, labels in a separate file, same pseudonyms as the C log), window features (volume, timing,
+  file, outcome, context with a past-only per-user baseline), a user + time split with a gap, LR / RF /
+  XGBoost / rule baseline, soft-voting and stacking ensembles, thresholds frozen on validation, 5 seeds,
+  metrics, paired and McNemar tests, ablation, figures readable in black and white, an auto-generated
+  RESULTS.md, pytest tests, Makefile targets, pinned requirements and run_info.json.
+- **Produced:** ml/requirements.txt (pinned), ml/common.py (pseudonym rule, split, calendar),
+  ml/simulate.py, ml/features.py, ml/train_eval.py, ml/figures.py, ml/run_part_b.sh (`--small`, full,
+  `--out`), ml/tests/ (13 pytest tests), ml/results/ (metrics.csv, metrics_per_seed.csv,
+  per_scenario.csv, ablation.csv, stats.json, run_info.json, RESULTS.md, 4 PNG figures). Makefile:
+  `ml-setup`, `ml-test`, `ml-run`; `make test` runs ml-test only if .venv exists. docs/DATA_DICTIONARY.md:
+  labels.csv and every feature. .gitignore: .pytest_cache/.
+- **Checked by the AI (measured):** `make ml-setup` installed the pinned versions (numpy 2.2.6,
+  pandas 2.2.3, scipy 1.15.3, scikit-learn 1.6.1, xgboost 2.1.4, matplotlib 3.10.3, pytest 8.3.5) on
+  Python 3.12.3. `make ml-test`: 13 passed (58 s). Full `ml/run_part_b.sh`: 4 min 32 s in total
+  (simulate 114.6 s for 32,334 events with 11 worker processes, 285 events/s, 0 unexpected failures;
+  features 4.9 s; train/evaluate + ablation 150.7 s; figures 0.6 s). `make test`: test_auth 52,
+  test_fs 150, test_full 163, test_log 118, test_cli 165 passed, 0 failed, then the 13 ml tests passed.
+  `make valgrind`: clean for all four C test programs and every sefs subcommand. `git diff` of src/,
+  include/, tests/ is empty. ml/data, store/ and .venv are ignored by git; store/sim is deleted after the run.
+- **Result (from ml/results/RESULTS.md, full run):** best individual model on validation = RF (test F1
+  0.793 ± 0.020), best ensemble on validation = soft voting with tuned weights (test F1 0.802 ± 0.034).
+  Paired t-test p = 0.526, bootstrap 95 % interval of the F1 difference [-0.017, 0.056], McNemar
+  significant for 1 of 5 seeds: the ensemble is NOT shown to be better. XGBoost alone had the highest mean
+  test F1 (0.813). Outcome and context features matter most in the ablation; 30 s windows scored higher.
+- **Mistakes found while testing:** (1) the first full run failed at once ("register failed"): the
+  default store path was relative, and the workers run the CLI from their own directory; fixed by making
+  the paths absolute. (2) The first planner guessed how many windows an attack covers and was too high
+  (about 2 % attack windows instead of 3.5 %); it now generates each episode and counts its real
+  windows. (3) Attacks first picked files from the end of the timeline, which might not exist on the
+  attack day; they now replay creates/deletes up to that time. (4) A %-format error in the report
+  generator. (5) The first "password never on the command line" test only searched the source code; it
+  now records the real argv of every CLI call in a test run and checks that no password appears there.
+  (6) The log had 43 more `size` events than planned: `sefs read` calls file_size itself when a read
+  returns fewer bytes than requested (real CLI behaviour, kept, not a bug).
+- **Choices where the request is silent (please confirm):** day 1 = Monday 23 March 2026, so the
+  month-end exports (30-31 March) fall on days 8-9 (training period only; the test period has the weekly
+  Friday report exports instead); split about 55 % fit / 20 % validation / 25 % test users, with roles
+  assigned within each group; each worker process has its own store (same master.key) because sefs.list
+  is read-modify-write; the victim's own actions from 2 min before to 2 min after an attack are removed so
+  labels describe the attacker; models are trained on the fit users only (not refit on fit + validation);
+  the 5 seeds vary model randomness, not the data; the best models are chosen by validation F1, not test
+  F1; the rule baseline is an OR of five thresholds tuned on validation; the drop-a-base-model ablation
+  uses equal weights; `--small` uses 2 seeds and 100 trees.
+- **Known weaknesses for the report:**
+  - Synthetic data: we designed both users and attacks, so results show feasibility, not real-world
+    performance.
+  - Small test set (10 users, 1,439 windows, 82 attack windows); exfiltration has 5 and ransomware 7 test
+    windows, so their recall is coarse. Test attack share is 5.7 %, a little above the 2-5 % target,
+    because every scenario must appear in it.
+  - Low-and-slow exfiltration was almost never detected (recall 0.00-0.14): one export every few minutes
+    looks like normal work in a 60 s window.
+  - The master key is random per run (project rule), so pseudonyms differ between runs; the split is
+    fixed by the simulation seed (see the fix below), so only keys and pseudonyms change.
+  - With 5 seeds the Wilcoxon test cannot go below p = 0.0625.
+- **Fix after review (reproducible split):** the user split was a seeded shuffle of pseudonyms, so it
+  changed with every new master key. It is now made on the simulator's user index with the simulation
+  seed; the simulator writes ml/data/users.csv (user_index,user_pseudo, gitignored) and train_eval.py
+  splits through it. Keys stay random. New test ml/tests/test_reproducible.py runs `--small` twice with
+  fresh master keys and checks: no shared pseudonyms, the same user indices in each group, identical
+  label counts (episodes and labelled windows per user index and scenario). `make ml-test`: 14 passed.
+  RESULTS.md now says "the split is fixed by the seed; only master keys and pseudonyms differ between runs".
+- **Human checks:** Ran make ml-test, make test and the full pipeline on WSL Ubuntu, 4 Dec 2026. Read RESULTS.md: ensemble not clearly better than RF (p = 0.53); checked that thresholds were chosen on validation, splits keep users and days separate, and limitations are stated. Requested a fix making the split reproducible.

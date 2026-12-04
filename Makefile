@@ -3,6 +3,9 @@
 # make test      build and run all tests
 # make valgrind  run the tests under valgrind (memory-leak check)
 # make clean     remove build output
+# make ml-setup  create the Python venv (.venv) for Part B and install ml/requirements.txt
+# make ml-test   run the Part B Python tests (also run by make test when .venv exists)
+# make ml-run    run the full Part B pipeline (ml/run_part_b.sh)
 
 CC      = gcc
 CFLAGS  = -std=c11 -Wall -Wextra -Werror -O2 -g -Iinclude
@@ -37,6 +40,8 @@ build:
 test: $(TESTS) $(TOOLS)
 	@for t in $(TESTS); do echo "== $$t"; ./$$t || exit 1; done
 	@echo "== tests/test_cli.sh"; bash tests/test_cli.sh
+	@if [ -x .venv/bin/python ]; then $(MAKE) --no-print-directory ml-test; \
+	 else echo "== ml tests skipped (no .venv: run make ml-setup)"; fi
 
 valgrind: $(TESTS) $(TOOLS)
 	@for t in $(TESTS); do \
@@ -51,4 +56,15 @@ valgrind: $(TESTS) $(TOOLS)
 clean:
 	rm -rf build
 
-.PHONY: all test valgrind clean
+ml-setup:
+	python3 -m venv .venv
+	.venv/bin/pip install --quiet --upgrade pip
+	.venv/bin/pip install --quiet -r ml/requirements.txt
+
+ml-test: $(TOOLS)
+	@echo "== ml/tests (pytest)"; .venv/bin/python -m pytest ml/tests -q -p no:cacheprovider
+
+ml-run: $(TOOLS)
+	bash ml/run_part_b.sh
+
+.PHONY: all test valgrind clean ml-setup ml-test ml-run

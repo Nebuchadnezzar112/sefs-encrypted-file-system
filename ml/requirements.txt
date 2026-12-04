@@ -1,0 +1,8 @@
+# Part B (ml/) Python dependencies - pinned for reproducibility. Install with: make ml-setup
+numpy==2.2.6
+pandas==2.2.3
+scipy==1.15.3
+scikit-learn==1.6.1
+xgboost==2.1.4
+matplotlib==3.10.3
+pytest==8.3.5

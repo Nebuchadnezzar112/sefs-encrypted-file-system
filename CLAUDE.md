@@ -16,7 +16,11 @@ better than its individual models?
 - Phase 7 (metadata-only event logging for Part B): DONE. src/sefs_log.c, include/sefs_log.h,
   tests/test_log.c (118 tests), docs/DATA_DICTIONARY.md, FORMAT.md section 13. Logging off by default
   (env SEFS_EVENT_LOG). Measured overhead: +0.13% per small write (1000 writes each way).
-- Next: Phases 8-9, Python simulator + models (Part B).
+- Phases 8-9 (Part B: simulator, features, models, results): DONE. ml/simulate.py, ml/features.py,
+  ml/train_eval.py, ml/figures.py, ml/run_part_b.sh (--small / full), ml/tests (pytest, `make ml-test`,
+  run by `make test` when .venv exists). Results in ml/results/ (RESULTS.md auto-generated).
+  Setup: `make ml-setup` (pinned ml/requirements.txt in .venv).
+- Next: packaging + report + slides.
 
 ## Environment
 Windows + WSL2 Ubuntu. Project at ~/sefs-group4. Build with `make`, `make test`, `make valgrind`, `make clean`.
