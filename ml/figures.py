@@ -134,7 +134,10 @@ def git_info():
                                   check=True).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
             return None
-    return {"commit": run("rev-parse", "HEAD"), "dirty": bool(run("status", "--porcelain"))}
+    # "dirty" = tracked code changed outside ml/results/ (the results this run is writing do not count,
+    # nor do untracked files such as ml/data/ or store/)
+    status = run("status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude)ml/results")
+    return {"commit": run("rev-parse", "HEAD"), "dirty": status is None or bool(status)}
 
 
 def fmt(m, s, d=3):

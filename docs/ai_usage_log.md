@@ -173,11 +173,16 @@
   test_fs 150, test_full 163, test_log 118, test_cli 165 passed, 0 failed, then the 13 ml tests passed.
   `make valgrind`: clean for all four C test programs and every sefs subcommand. `git diff` of src/,
   include/, tests/ is empty. ml/data, store/ and .venv are ignored by git; store/sim is deleted after the run.
-- **Result (from ml/results/RESULTS.md, full run):** best individual model on validation = RF (test F1
-  0.793 ± 0.020), best ensemble on validation = soft voting with tuned weights (test F1 0.802 ± 0.034).
-  Paired t-test p = 0.526, bootstrap 95 % interval of the F1 difference [-0.017, 0.056], McNemar
-  significant for 1 of 5 seeds: the ensemble is NOT shown to be better. XGBoost alone had the highest mean
-  test F1 (0.813). Outcome and context features matter most in the ablation; 30 s windows scored higher.
+- **Result (from ml/results/RESULTS.md, final full run after the split fix):** best individual model on
+  validation = XGB (test F1 0.910 ± 0.016, PR-AUC 0.978), best ensemble on validation = soft voting with
+  tuned weights, EnsA-tuned (test F1 0.913 ± 0.009, PR-AUC 0.980). Paired t-test p = 0.522, Wilcoxon
+  p = 0.438, bootstrap 95 % interval of the F1 difference [-0.015, 0.036], McNemar significant for 0 of
+  5 seeds: the ensemble is NOT shown to be better. Looking at test scores only for transparency (not
+  used for any choice), EnsA-equal had the highest mean test F1 (0.936) and EnsB-stack 0.934. In the
+  ablation, dropping the context (-0.121 F1 for EnsA-tuned), volume (-0.088) or outcome (-0.085)
+  features hurts most; 30 s windows scored higher for EnsA-tuned (+0.019) but lower for XGB (-0.036).
+  Final run: 32,040 events, 21,466 windows (484 attack), simulate 1229.9 s with 11 workers (26 events/s;
+  slower than the earlier 114.6 s run, not investigated), train/evaluate + ablation 176.1 s.
 - **Mistakes found while testing:** (1) the first full run failed at once ("register failed"): the
   default store path was relative, and the workers run the CLI from their own directory; fixed by making
   the paths absolute. (2) The first planner guessed how many windows an attack covers and was too high
@@ -200,11 +205,11 @@
 - **Known weaknesses for the report:**
   - Synthetic data: we designed both users and attacks, so results show feasibility, not real-world
     performance.
-  - Small test set (10 users, 1,439 windows, 82 attack windows); exfiltration has 5 and ransomware 7 test
-    windows, so their recall is coarse. Test attack share is 5.7 %, a little above the 2-5 % target,
-    because every scenario must appear in it.
-  - Low-and-slow exfiltration was almost never detected (recall 0.00-0.14): one export every few minutes
-    looks like normal work in a 60 s window.
+  - Small test set (10 users, 1,385 windows, 67 attack windows); ransomware has 4 and exfiltration 6
+    test windows, so their recall is coarse. Test attack share is 4.8 % (fit 3.8 %, validation 4.1 %).
+  - Low-and-slow exfiltration is the hardest scenario for the tree models and ensembles (test recall
+    0.56-0.80 for RF, XGB and the ensembles): one export every few minutes looks like normal work in a
+    60 s window.
   - The master key is random per run (project rule), so pseudonyms differ between runs; the split is
     fixed by the simulation seed (see the fix below), so only keys and pseudonyms change.
   - With 5 seeds the Wilcoxon test cannot go below p = 0.0625.
@@ -215,4 +220,27 @@
   fresh master keys and checks: no shared pseudonyms, the same user indices in each group, identical
   label counts (episodes and labelled windows per user index and scenario). `make ml-test`: 14 passed.
   RESULTS.md now says "the split is fixed by the seed; only master keys and pseudonyms differ between runs".
-- **Human checks:** Ran make ml-test, make test and the full pipeline on WSL Ubuntu, 4 Dec 2026. Read RESULTS.md: ensemble not clearly better than RF (p = 0.53); checked that thresholds were chosen on validation, splits keep users and days separate, and limitations are stated. Requested a fix making the split reproducible.
+- **Human checks:** Ran make ml-test (14 passed), make test (all C suites 0 failed) and the full pipeline on WSL Ubuntu, 4 Dec 2026. Read RESULTS.md: the validation-selected ensemble (EnsA-tuned, F1 0.913) is not significantly better than the validation-selected individual model (XGB, F1 0.910; paired t-test p = 0.52, McNemar significant in 0 of 5 seeds). Checked thresholds were chosen on validation, splits keep users and days separate, and limitations are stated. Requested and verified the reproducible-split fix.
+
+## 2026-12-04 - Packaging: README, run_all.sh, demo script, make dist; log fixes
+
+- **Tool:** Claude Code (Anthropic, Claude Opus 5.5).
+- **Asked:** update the Phases 8-9 log entry to the final RESULTS.md numbers; make the run_info.json
+  dirty check ignore ml/results/; write README.md for the lecturer, a one-command run_all.sh (build,
+  tests, valgrind, scripted CLI demo with tamper detection, Part B --small), docs/DEMO.md (2-minute
+  class demo) and `make dist` (zip from `git archive HEAD`); verify the zip in a fresh directory.
+- **Produced:** README.md, run_all.sh, docs/DEMO.md, `make dist` target (dist/ gitignored).
+  ml/figures.py: "dirty" now means tracked files changed outside ml/results/ (untracked files ignored).
+  Phases 8-9 entry: Result and Human checks updated; the stale test-set size and low-and-slow recall in
+  its weaknesses list corrected to the final run. No C code, C tests or Part B results were changed.
+- **Checked by the AI (measured):** `make test`: 52 / 150 / 163 / 118 / 165 passed, 0 failed, 14 pytest
+  passed. `./run_all.sh` in the repo: build, make test, make valgrind (clean), CLI demo and Part B
+  --small all PASS. Dirty check: an edit inside ml/results/ plus an untracked file -> not dirty; an edit
+  in src/ -> dirty. Each DEMO.md command was rehearsed once in a temporary store.
+- **Mistakes found while testing:** (1) the first demo draft read bytes 0-9 of the tampered file and
+  expected a failure, but `read_from_file` checks only the chunks that overlap the requested range, so
+  the read succeeds if the damaged chunk is a different one (correct behaviour: tampered bytes are never
+  returned). The demo now reads the whole file. (2) The draft said `sefs health` names the bad file; it
+  only reports that the store is not healthy. Wording fixed.
+- **Note:** ml/results/run_info.json still says `"dirty": true`. It was written by the earlier full run
+  (before this fix), and the full pipeline (about 24 minutes) was not rerun for packaging.

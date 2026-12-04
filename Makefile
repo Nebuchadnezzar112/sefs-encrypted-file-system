@@ -6,6 +6,7 @@
 # make ml-setup  create the Python venv (.venv) for Part B and install ml/requirements.txt
 # make ml-test   run the Part B Python tests (also run by make test when .venv exists)
 # make ml-run    run the full Part B pipeline (ml/run_part_b.sh)
+# make dist      dist/sefs-group4-submission.zip from the committed tree (git archive HEAD: tracked files only)
 
 CC      = gcc
 CFLAGS  = -std=c11 -Wall -Wextra -Werror -O2 -g -Iinclude
@@ -67,4 +68,12 @@ ml-test: $(TOOLS)
 ml-run: $(TOOLS)
 	bash ml/run_part_b.sh
 
-.PHONY: all test valgrind clean ml-setup ml-test ml-run
+# Only committed, tracked files go in: no keys, passwd, store/, logs, .venv or ml/data (all gitignored).
+# git archive -o overwrites an existing zip.
+dist:
+	@git diff --quiet HEAD -- || echo "WARNING: uncommitted changes are NOT in the zip (it is built from HEAD)"
+	mkdir -p dist
+	git archive --format=zip --prefix=sefs-group4/ -o dist/sefs-group4-submission.zip HEAD
+	@echo "dist/sefs-group4-submission.zip: commit $$(git rev-parse --short HEAD), $$(git ls-tree -r HEAD --name-only | wc -l) files"
+
+.PHONY: all test valgrind clean ml-setup ml-test ml-run dist

@@ -13,3 +13,5 @@ __pycache__/
 /fixtures/group4/*
 !/fixtures/group4/README.md
 .pytest_cache/
+# make dist output
+dist/
