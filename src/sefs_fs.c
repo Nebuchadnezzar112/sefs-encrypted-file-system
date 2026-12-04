@@ -14,6 +14,7 @@
 #include "sefs_fs.h"
 #include "sefs_auth.h"
 #include "sefs_format.h"
+#include "sefs_log.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -231,7 +232,8 @@ static int sha256(const unsigned char *in, size_t len, unsigned char out[SEFS_DI
     return EVP_Digest(in, len, out, &n, EVP_sha256(), NULL) == 1 && n == SEFS_DIGEST_LEN ? 1 : -1;
 }
 
-// PROVISIONAL: HMAC input = IV || next name || size || ciphertext = the whole chunk file
+// DESIGN DECISION (brief silent): HMAC input = IV || next name || size || ciphertext = the whole
+// chunk file; it also protects the IV, next pointer and size, stronger than ciphertext only
 static int chunk_hmac(const unsigned char key[SEFS_KEY_LEN],
                       const unsigned char raw[SEFS_CHUNK_FILE_LEN],
                       unsigned char out[SEFS_DIGEST_LEN])
@@ -727,7 +729,7 @@ done:
 
 /* ------------------------------------------------------------------ public API */
 
-int create_file(const char *u, const char *p, const char *filename)
+static int create_file_impl(const char *u, const char *p, const char *filename)
 {
     file_ctx c = {0};
     int rc = -1;
@@ -741,7 +743,7 @@ int create_file(const char *u, const char *p, const char *filename)
     return rc;
 }
 
-int delete_file(const char *u, const char *p, const char *filename)
+static int delete_file_impl(const char *u, const char *p, const char *filename)
 {
     file_ctx c = {0};
     char *path;
@@ -774,7 +776,7 @@ done:
     return rc;
 }
 
-int encrypt_file(const char *u, const char *p, const char *filename)
+static int encrypt_file_impl(const char *u, const char *p, const char *filename, size_t *nbytes)
 {
     file_ctx c = {0};
     unsigned char *content = NULL;
@@ -798,13 +800,15 @@ int encrypt_file(const char *u, const char *p, const char *filename)
         goto done;
     }
     rc = store_tail(filename, &c, 0, content, len);
+    *nbytes = len;
 done:
     wipe_free(content, len);
     ctx_free(&c);
     return rc;
 }
 
-int decrypt_file(const char *u, const char *p, const char *filename, const char *pfilename)
+static int decrypt_file_impl(const char *u, const char *p, const char *filename,
+                             const char *pfilename, size_t *nbytes)
 {
     file_ctx c = {0};
     unsigned char *content = NULL;
@@ -822,13 +826,15 @@ int decrypt_file(const char *u, const char *p, const char *filename, const char 
     /* every chunk is verified before the first plaintext byte is written */
     if (content != NULL && load_range(&c.meta, 0, c.meta.nchunks, content) == 1)
         rc = write_atomic(pfilename, content, (size_t)c.meta.size);
+    *nbytes = (size_t)c.meta.size;
 done:
     wipe_free(content, cap);
     ctx_free(&c);
     return rc;
 }
 
-char *read_from_file(const char *u, const char *p, const char *filename, int position, int len)
+static char *read_from_file_impl(const char *u, const char *p, const char *filename,
+                                 int position, int len, size_t *nbytes)
 {
     file_ctx c = {0};
     unsigned char *buf = NULL;
@@ -856,6 +862,7 @@ char *read_from_file(const char *u, const char *p, const char *filename, int pos
         if (n > 0)
             memcpy(result, buf + (pos - first * SEFS_CHUNK_SIZE), n);
         result[n] = '\0';
+        *nbytes = n;
     }
 done:
     wipe_free(buf, cap);
@@ -863,8 +870,8 @@ done:
     return result;
 }
 
-int write_to_file(const char *u, const char *p, const char *filename, int position,
-                  const char *newcontent)
+static int write_to_file_impl(const char *u, const char *p, const char *filename, int position,
+                              const char *newcontent, size_t *nbytes)
 {
     file_ctx c = {0};
     unsigned char *tail = NULL;
@@ -899,13 +906,14 @@ int write_to_file(const char *u, const char *p, const char *filename, int positi
     memmove(tail + (pos - base) + add, tail + (pos - base), size - pos);   /* shift what follows */
     memcpy(tail + (pos - base), newcontent, add);
     rc = store_tail(filename, &c, first, tail, size - base + add);
+    *nbytes = add;
 done:
     wipe_free(tail, cap);
     ctx_free(&c);
     return rc;
 }
 
-int file_size(const char *u, const char *p, const char *filename)
+static int file_size_impl(const char *u, const char *p, const char *filename)
 {
     file_ctx c = {0};
     int rc = -1;
@@ -916,7 +924,7 @@ int file_size(const char *u, const char *p, const char *filename)
     return rc;
 }
 
-int file_integrity_check(const char *u, const char *p, const char *filename)
+static int file_integrity_check_impl(const char *u, const char *p, const char *filename)
 {
     file_ctx c = {0};
     int rc = -1;
@@ -949,7 +957,7 @@ static int no_meta_files(void)
     return rc;
 }
 
-int system_health_check(void)
+static int system_health_check_impl(void)
 {
     file_list list;
     unsigned char probe = 0;
@@ -971,5 +979,223 @@ int system_health_check(void)
         ctx_free(&c);
     }
     free(list.items);
+    return rc;
+}
+
+/* ------------------------------------------------------------------ event logging (Phase 7) */
+
+/*
+ * The public functions below keep the exact signatures of Parts 2 and 3. Each one runs the
+ * unchanged *_impl function and, only if SEFS_EVENT_LOG is set, appends one event line.
+ * With logging off the only extra work is one getenv().
+ */
+
+/*
+ * After a failure: why did it fail? The checks are repeated in the same order as the real gate
+ * (inputs, password, list, meta, owner, chunks). Only for the log; the return value of the SEFS
+ * function is already decided and is never changed.
+ *   bad_args: the function's own argument check failed (position < 0, missing content, ...).
+ *   position: for read/write, the requested position (else SEFS_LOG_NA).
+ *   pfilename: for decrypt, the output path (else NULL).
+ */
+static int classify_failure(int op, const char *u, const char *p, const char *filename,
+                            int bad_args, long position, const char *pfilename)
+{
+    file_ctx c = {0};
+    int result = SEFS_R_ERROR;
+
+    if (op == SEFS_OP_HEALTH) {
+        unsigned char probe = 0;
+        if (meta_crypt(&probe, 1, &probe) != 1 || list_load(&c.list) != 1)
+            return SEFS_R_ERROR;                 /* master.key or sefs.list unusable */
+        ctx_free(&c);
+        return SEFS_R_INTEGRITY_FAIL;            /* some file failed its check */
+    }
+
+    if (bad_args || !sefs_filename_ok(filename))
+        return SEFS_R_INVALID;
+    if (authenticate(u, p) != 1)
+        return SEFS_R_AUTH_FAIL;
+    if (list_load(&c.list) != 1) {
+        result = SEFS_R_INTEGRITY_FAIL;          /* sefs.list malformed */
+        goto done;
+    }
+
+    if (op == SEFS_OP_CREATE) {
+        struct stat st;
+        char *path = store_path(filename, SEFS_META_SUFFIX);
+        int meta_exists = path != NULL && lstat(path, &st) == 0;
+        free(path);
+        if (list_find(&c.list, filename) != c.list.count || meta_exists)
+            result = SEFS_R_INVALID;             /* the name is already used */
+        goto done;
+    }
+    if (op == SEFS_OP_ENCRYPT) {
+        struct stat st;
+        if (parent_in_store(filename) != 0) {
+            result = SEFS_R_INVALID;             /* source would be a SEFS file itself */
+            goto done;
+        }
+        if (stat(filename, &st) != 0) {
+            result = SEFS_R_NOT_FOUND;           /* no plaintext source file */
+            goto done;
+        }
+        if (list_find(&c.list, filename) == c.list.count)
+            goto done;                           /* new name: some other error */
+    }
+
+    if (list_find(&c.list, filename) == c.list.count) {
+        result = SEFS_R_NOT_FOUND;
+        goto done;
+    }
+    if (open_meta(filename, &c) != 1) {
+        result = SEFS_R_INTEGRITY_FAIL;          /* meta missing, altered or undecodable */
+        goto done;
+    }
+    if (strcmp(c.meta.owner, u) != 0) {
+        result = SEFS_R_NOT_OWNER;
+        goto done;
+    }
+    if ((op == SEFS_OP_READ || op == SEFS_OP_WRITE) && position >= 0 &&
+        (uint64_t)position > c.meta.size) {
+        result = SEFS_R_INVALID;                 /* beyond the end of the file */
+        goto done;
+    }
+    if (op == SEFS_OP_DECRYPT && parent_in_store(pfilename) != 0) {
+        result = SEFS_R_INVALID;                 /* output path inside the store */
+        goto done;
+    }
+    if ((op == SEFS_OP_READ || op == SEFS_OP_WRITE || op == SEFS_OP_DECRYPT ||
+         op == SEFS_OP_CHECK) && check_chunks(&c.meta) != 1)
+        result = SEFS_R_INTEGRITY_FAIL;          /* a chunk is missing, altered or out of order */
+done:
+    ctx_free(&c);
+    return result;
+}
+
+/* Logs the end of an operation on a file. ok: did the SEFS function succeed? */
+static void log_end(int op, const char *u, const char *p, const char *filename, int ok,
+                    int bad_args, long position, long length, size_t nbytes,
+                    const char *pfilename, const struct timespec *t0)
+{
+    int result = ok ? SEFS_R_OK
+                    : classify_failure(op, u, p, filename, bad_args, position, pfilename);
+    sefs_log_event(op, u, filename, position, length, ok ? nbytes : 0, result, t0);
+}
+
+int create_file(const char *u, const char *p, const char *filename)
+{
+    struct timespec t0;
+    int on = sefs_log_enabled(), rc;
+
+    if (on) sefs_log_now(&t0);
+    rc = create_file_impl(u, p, filename);
+    if (on) log_end(SEFS_OP_CREATE, u, p, filename, rc == SEFS_OKAY, 0, SEFS_LOG_NA, SEFS_LOG_NA,
+                    0, NULL, &t0);
+    return rc;
+}
+
+int delete_file(const char *u, const char *p, const char *filename)
+{
+    struct timespec t0;
+    int on = sefs_log_enabled(), rc;
+
+    if (on) sefs_log_now(&t0);
+    rc = delete_file_impl(u, p, filename);
+    if (on) log_end(SEFS_OP_DELETE, u, p, filename, rc == SEFS_OKAY, 0, SEFS_LOG_NA, SEFS_LOG_NA,
+                    0, NULL, &t0);
+    return rc;
+}
+
+int encrypt_file(const char *u, const char *p, const char *filename)
+{
+    struct timespec t0;
+    size_t nb = 0;
+    int on = sefs_log_enabled(), rc;
+
+    if (on) sefs_log_now(&t0);
+    rc = encrypt_file_impl(u, p, filename, &nb);
+    if (on) log_end(SEFS_OP_ENCRYPT, u, p, filename, rc == SEFS_OKAY, 0, SEFS_LOG_NA, SEFS_LOG_NA,
+                    nb, NULL, &t0);
+    return rc;
+}
+
+int decrypt_file(const char *u, const char *p, const char *filename, const char *pfilename)
+{
+    struct timespec t0;
+    size_t nb = 0;
+    int on = sefs_log_enabled(), rc;
+
+    if (on) sefs_log_now(&t0);
+    rc = decrypt_file_impl(u, p, filename, pfilename, &nb);
+    if (on) log_end(SEFS_OP_DECRYPT, u, p, filename, rc == SEFS_OKAY,
+                    pfilename == NULL || pfilename[0] == '\0', SEFS_LOG_NA, SEFS_LOG_NA,
+                    nb, pfilename, &t0);
+    return rc;
+}
+
+char *read_from_file(const char *u, const char *p, const char *filename, int position, int len)
+{
+    struct timespec t0;
+    size_t nb = 0;
+    int on = sefs_log_enabled();
+    char *result;
+
+    if (on) sefs_log_now(&t0);
+    result = read_from_file_impl(u, p, filename, position, len, &nb);
+    if (on) log_end(SEFS_OP_READ, u, p, filename, result != NULL, position < 0 || len < 0,
+                    position < 0 ? SEFS_LOG_NA : position, len < 0 ? SEFS_LOG_NA : len,
+                    nb, NULL, &t0);
+    return result;
+}
+
+int write_to_file(const char *u, const char *p, const char *filename, int position,
+                  const char *newcontent)
+{
+    struct timespec t0;
+    size_t nb = 0;
+    int on = sefs_log_enabled(), rc;
+
+    if (on) sefs_log_now(&t0);
+    rc = write_to_file_impl(u, p, filename, position, newcontent, &nb);
+    if (on) log_end(SEFS_OP_WRITE, u, p, filename, rc == SEFS_OKAY,
+                    position < 0 || newcontent == NULL, position < 0 ? SEFS_LOG_NA : position,
+                    newcontent == NULL ? SEFS_LOG_NA : (long)strlen(newcontent), nb, NULL, &t0);
+    return rc;
+}
+
+int file_size(const char *u, const char *p, const char *filename)
+{
+    struct timespec t0;
+    int on = sefs_log_enabled(), rc;
+
+    if (on) sefs_log_now(&t0);
+    rc = file_size_impl(u, p, filename);
+    if (on) log_end(SEFS_OP_SIZE, u, p, filename, rc >= 0, 0, SEFS_LOG_NA, SEFS_LOG_NA,
+                    0, NULL, &t0);
+    return rc;
+}
+
+int file_integrity_check(const char *u, const char *p, const char *filename)
+{
+    struct timespec t0;
+    int on = sefs_log_enabled(), rc;
+
+    if (on) sefs_log_now(&t0);
+    rc = file_integrity_check_impl(u, p, filename);
+    if (on) log_end(SEFS_OP_CHECK, u, p, filename, rc == SEFS_OKAY, 0, SEFS_LOG_NA, SEFS_LOG_NA,
+                    0, NULL, &t0);
+    return rc;
+}
+
+int system_health_check(void)
+{
+    struct timespec t0;
+    int on = sefs_log_enabled(), rc;
+
+    if (on) sefs_log_now(&t0);
+    rc = system_health_check_impl();
+    if (on) log_end(SEFS_OP_HEALTH, NULL, NULL, NULL, rc == SEFS_OKAY, 0, SEFS_LOG_NA, SEFS_LOG_NA,
+                    0, NULL, &t0);
     return rc;
 }

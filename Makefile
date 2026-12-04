@@ -8,9 +8,9 @@ CC      = gcc
 CFLAGS  = -std=c11 -Wall -Wextra -Werror -O2 -g -Iinclude
 LDLIBS  = -lcrypto
 
-SRC     = src/sefs_format.c src/sefs_auth.c src/sefs_fs.c
+SRC     = src/sefs_format.c src/sefs_auth.c src/sefs_fs.c src/sefs_log.c
 OBJ     = $(SRC:src/%.c=build/%.o)
-TESTS   = build/test_auth build/test_fs build/test_full
+TESTS   = build/test_auth build/test_fs build/test_full build/test_log
 TOOLS   = build/sefs_keygen build/sefs
 
 all: $(OBJ) $(TOOLS)
@@ -40,7 +40,7 @@ test: $(TESTS) $(TOOLS)
 
 valgrind: $(TESTS) $(TOOLS)
 	@for t in $(TESTS); do \
-	  valgrind --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=all \
+	  SEFS_LOG_BENCH_N=20 valgrind --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=all \
 	           --error-exitcode=1 -q ./$$t > /dev/null || exit 1; \
 	  echo "valgrind clean: $$t"; done
 	@SEFS_TEST_VALGRIND=1 bash tests/test_cli.sh > build/valgrind_cli.log 2>&1 || \

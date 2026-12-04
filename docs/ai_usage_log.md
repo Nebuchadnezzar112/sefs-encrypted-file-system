@@ -99,3 +99,52 @@
   - Text given as an argument to `sefs write` is visible in the process list; use `-` for private text.
   - No test with another group's store has been done yet.
 - **Human checks:** Ran make test (test_cli: 165 passed, 0 failed) and make valgrind (clean for test_auth, test_fs, test_full and every sefs subcommand) on WSL Ubuntu, 2 Dec 2026. Confirmed core SEFS sources unchanged (git diff empty), checked the chunk file size in FORMAT.md (1065 bytes) against real fixture chunks, and checked that only the fixture README is tracked. Reviewed the Phase 6 plan.
+
+## 2026-12-04 - Step 0 (design decisions final) and Phase 7: metadata-only event logging
+
+- **Tool:** Claude Code (Anthropic, Claude Opus 5.5).
+- **Asked:** (Step 0) the lecturer will not answer the clarification questions, so turn every
+  "PROVISIONAL / pending lecturer" note into "DESIGN DECISION (brief silent)" with a one-line
+  justification, and replace FORMAT.md's open-questions section with a design-decisions table.
+  (Phase 7) opt-in, metadata-only event logging of the nine file functions for Part B, with tests,
+  an overhead measurement, a FORMAT.md section and a data dictionary. No signature changes, no
+  behaviour change with logging off, existing tests unchanged, no commit.
+- **Produced:** Step 0: comment and document wording only in include/sefs_format.h, src/sefs_format.c,
+  src/sefs_fs.c, docs/FORMAT.md (section 11 is now "Design decisions where the brief is silent"),
+  CLAUDE.md. Phase 7: src/sefs_log.c, include/sefs_log.h, tests/test_log.c, docs/DATA_DICTIONARY.md,
+  docs/FORMAT.md section 13; Makefile (sefs_log.c in SRC, test_log in TESTS, SEFS_LOG_BENCH_N=20 under
+  valgrind). In src/sefs_fs.c the nine public functions were renamed to static `*_impl` functions
+  with unchanged bodies, except that encrypt/decrypt/read/write each got one extra line reporting the
+  number of bytes moved; new public wrappers with the original signatures call them and, only if
+  SEFS_EVENT_LOG is set, log one line. A failure is classified by re-running the existing checks
+  (classify_failure), never by changing the return value.
+- **Checked by the AI (measured):** `make clean && make test`: test_auth 52, test_fs 150, test_full 163,
+  test_log 118, test_cli 165 passed, 0 failed. test_auth/test_fs/test_full/test_cli.sh are unchanged
+  (git diff empty). Overhead, 1000 small (10-byte) appends each way, alternating blocks of 50:
+  logging off 17.750 s (17.750 ms per write), logging on 17.773 s (17.773 ms per write), difference
+  +0.023 ms per write (+0.13 %); the logger call alone measured 10.5 us per event. The time per write is
+  dominated by PBKDF2 (20000 iterations), so the difference is within run-to-run noise: an earlier
+  50-write run measured -8 %. A real `sefs` CLI run produced the example lines in FORMAT.md section 13
+  (file mode -rw-------). `make valgrind`: clean for test_auth, test_fs, test_full, test_log (benchmark cut to 20 writes under
+  valgrind) and every sefs subcommand (test_cli.sh under valgrind, 165 passed).
+- **Mistakes found while testing:** the first test run had 7 failures, all in the test itself: the
+  first event in a new log adds two lines (header + event) so "exactly one new line" must not count the
+  header, and one expected file size forgot an earlier insert. The logger code was not changed for them.
+  A first draft of the FORMAT.md example line had invented pseudonyms and duration; it was replaced by
+  real output before finishing.
+- **Choices where the request is silent (please confirm):** position/length are empty (not 0) when not
+  applicable (all ops except read/write, or a negative/NULL argument); `create` on an existing name is
+  `invalid`; `encrypt` with a missing source file is `not_found`; a malformed sefs.list is
+  `integrity_fail`; `health` with no usable master.key is `error`, otherwise a failed health check is
+  `integrity_fail`; `-` replaces a pseudonym when there is no name or no master key; an invalid
+  SEFS_SIM_TIME is ignored (real clock) rather than copied, so it cannot inject CSV; names over 4096
+  bytes are cut before pseudonymising; a symlink at the log path is not followed.
+- **Known weaknesses for the report:**
+  - With logging on, a failed call runs PBKDF2 a second time for classification (not counted in
+    duration_us), so failures cost about twice as much CPU.
+  - Two processes creating the log at the same instant could put one line before the header.
+  - Pseudonyms depend on master.key: a new key gives new pseudonyms; anyone with master.key can test
+    guessed names.
+  - Timing (duration_us) and exact byte counts are metadata that could leak something about file
+    sizes to whoever can read the log; the file is 0600.
+- **Human checks:** Ran make test (all suites 0 failed) and make valgrind (clean for test_auth, test_fs, test_full, test_log and every sefs subcommand) on WSL Ubuntu, 4 Dec 2026. Measured logging overhead +0.13% per small write. Confirmed no logs, keys or store data in git status. Reviewed the Phase 7 summary and its listed choices.

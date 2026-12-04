@@ -1,9 +1,9 @@
 /*
  * sefs_format.h - ALL byte-level / on-disk format code for SEFS lives here.
  *
- * Every decision marked PROVISIONAL is waiting for the lecturer's answer to the
- * "Lecturer clarifications" checklist. If the lecturer answers differently,
- * only this module (and its .c file) needs to change.
+ * Every choice marked DESIGN DECISION (brief silent) is ours, where the lecturer's brief says
+ * nothing; each carries a one-line justification. All of them are listed in docs/FORMAT.md.
+ * Only this module (and its .c file) holds byte layouts.
  */
 #ifndef SEFS_FORMAT_H
 #define SEFS_FORMAT_H
@@ -15,7 +15,8 @@
 #define SEFS_SALT_LEN        32      /* bytes of random salt per password        */
 #define SEFS_PBKDF2_ITER     20000   /* PKCS5_PBKDF2_HMAC_SHA1 iteration count    */
 
-/* PROVISIONAL: derived hash length = SHA-1 output size (20 bytes = 40 hex chars) */
+/* DESIGN DECISION (brief silent): derived hash length = 20 bytes = 40 hex chars, the natural
+ * output size of PBKDF2-HMAC-SHA1 named in the brief */
 #define SEFS_HASH_LEN        20
 
 #define SEFS_SALT_HEX_LEN    (SEFS_SALT_LEN * 2)
@@ -31,8 +32,8 @@
 
 /*
  * Hex encoding.
- * PROVISIONAL: we WRITE lowercase hex; we ACCEPT upper- or lowercase on read
- * (tolerant reading helps interoperability with groups that chose uppercase).
+ * DESIGN DECISION (brief silent): we WRITE lowercase hex (matches OpenSSL's hex output); we ACCEPT
+ * upper- or lowercase on read (tolerant reading helps interoperability with other groups).
  * out must hold 2*len + 1 bytes. Returns 1 on success, -1 on error.
  */
 int sefs_hex_encode(const unsigned char *in, size_t len, char *out, size_t out_size);
@@ -42,7 +43,8 @@ int sefs_hex_decode(const char *hex, unsigned char *out, size_t expected_len);
 
 /*
  * passwd line:  username:saltHex:hashHex
- * PROVISIONAL: lines end with LF ('\n'); a trailing CR is tolerated on read.
+ * DESIGN DECISION (brief silent): lines end with LF ('\n'), the Linux norm; a trailing CR is
+ * tolerated on read for interoperability.
  */
 int sefs_passwd_format_line(const char *username,
                             const unsigned char salt[SEFS_SALT_LEN],
@@ -60,7 +62,7 @@ int sefs_passwd_parse_line(const char *line,
 /* Names inside the store directory */
 #define SEFS_PASSWD_NAME     "passwd"
 #define SEFS_MASTER_NAME     "master.key"
-#define SEFS_LIST_NAME       "sefs.list"     // PROVISIONAL: master file list name
+#define SEFS_LIST_NAME       "sefs.list"     // DESIGN DECISION (brief silent): list name
 #define SEFS_META_SUFFIX     ".meta"
 
 /* Fixed by the brief */
@@ -72,10 +74,12 @@ int sefs_passwd_parse_line(const char *line,
 #define SEFS_FILENAME_MAX    64
 #define SEFS_NO_CHUNK        "NULL"          /* "no chunk" marker                   */
 
-// PROVISIONAL: master key file = 16-byte key then 16-byte IV, raw
+// DESIGN DECISION (brief silent): master key file = 16-byte key then 16-byte IV, raw - the brief
+// says binary 128-bit key and IV; this is the simplest layout
 #define SEFS_MASTER_LEN      (SEFS_KEY_LEN + SEFS_IV_LEN)
 
-// PROVISIONAL: chunk file = IV | next name (21, NUL-padded) | size (u32 BE) | ciphertext
+// DESIGN DECISION (brief silent): chunk file = IV | next name (21, NUL-padded) | size (u32 BE) |
+// ciphertext - holds every field the brief lists, in the brief's order
 #define SEFS_NEXT_LEN        (SEFS_CHUNK_NAME_MAX + 1)
 #define SEFS_CHUNK_HDR_LEN   (SEFS_IV_LEN + SEFS_NEXT_LEN + 4)
 #define SEFS_CHUNK_FILE_LEN  (SEFS_CHUNK_HDR_LEN + SEFS_CHUNK_SIZE)

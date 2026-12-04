@@ -1,6 +1,6 @@
 /*
  * sefs_format.c - on-disk format helpers (hex encoding, passwd lines).
- * See sefs_format.h for which decisions are PROVISIONAL.
+ * See sefs_format.h for the DESIGN DECISIONS (brief silent) and their justification.
  */
 #include "sefs_format.h"
 
@@ -15,13 +15,13 @@ static int hex_value(char c)
 {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;   /* PROVISIONAL: accept uppercase */
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;   /* DESIGN DECISION (brief silent): accept uppercase, tolerant reading helps interoperability */
     return -1;
 }
 
 int sefs_hex_encode(const unsigned char *in, size_t len, char *out, size_t out_size)
 {
-    static const char digits[] = "0123456789abcdef";   /* PROVISIONAL: lowercase */
+    static const char digits[] = "0123456789abcdef";   /* DESIGN DECISION (brief silent): lowercase, matches OpenSSL's hex output */
     size_t i;
 
     if (in == NULL || out == NULL || out_size < 2 * len + 1)
@@ -65,7 +65,7 @@ int sefs_passwd_format_line(const char *username,
         sefs_hex_encode(hash, SEFS_HASH_LEN, hash_hex, sizeof hash_hex) != 1)
         return -1;
 
-    /* PROVISIONAL: ':' separator, LF line ending */
+    /* ':' separator from the brief; DESIGN DECISION (brief silent): LF line ending, the Linux norm */
     n = snprintf(out, out_size, "%s:%s:%s\n", username, salt_hex, hash_hex);
     if (n < 0 || (size_t)n >= out_size)
         return -1;
@@ -147,7 +147,8 @@ int sefs_chunk_name_ok(const char *name)
 
 /* ------------------------------------------------------------------ master key file */
 
-// PROVISIONAL: 32 raw bytes, key first then IV (replace with the lecturer's loader)
+// DESIGN DECISION (brief silent): 32 raw bytes, key first then IV - the brief says binary 128-bit
+// key and IV; this is the simplest layout
 int sefs_master_encode(const unsigned char key[SEFS_KEY_LEN], const unsigned char iv[SEFS_IV_LEN],
                        unsigned char out[SEFS_MASTER_LEN])
 {
@@ -170,7 +171,8 @@ int sefs_master_decode(const unsigned char *in, size_t len,
 
 /* ------------------------------------------------------------------ chunk file */
 
-// PROVISIONAL: IV(16) | next(21, NUL-padded) | size(u32 big-endian) | ciphertext(1024)
+// DESIGN DECISION (brief silent): IV(16) | next(21, NUL-padded) | size(u32 big-endian) | ciphertext(1024)
+// - holds every field the brief lists, in the brief's order
 int sefs_chunk_encode(const sefs_chunk *c, unsigned char out[SEFS_CHUNK_FILE_LEN])
 {
     unsigned char *p = out;
@@ -237,7 +239,7 @@ static int meta_consistent(const sefs_meta *m)
         if (!is_alnum_ascii(m->owner[i]))
             return 0;
 
-    if (m->nchunks == 0)                         // PROVISIONAL: empty file = 0 chunks
+    if (m->nchunks == 0)                         // DESIGN DECISION (brief silent): empty file = 0 chunks, consistent with "minimum number of chunks"
         return m->size == 0 && strcmp(m->start, SEFS_NO_CHUNK) == 0 &&
                strcmp(m->end, SEFS_NO_CHUNK) == 0;
 
@@ -253,7 +255,8 @@ static int meta_consistent(const sefs_meta *m)
            strcmp(m->end, m->chunks[m->nchunks - 1].name) == 0;
 }
 
-// PROVISIONAL: text lines "key=value" in a fixed order, binary values as lowercase hex
+// DESIGN DECISION (brief silent): text lines "key=value" in a fixed order, binary values as lowercase
+// hex - holds every field the brief lists, in the brief's order
 int sefs_meta_encode(const sefs_meta *m, unsigned char **out, size_t *out_len)
 {
     char *buf;
@@ -424,7 +427,8 @@ void sefs_meta_free(sefs_meta *m)
 
 /* ------------------------------------------------------------------ master file list */
 
-// PROVISIONAL: "filename:sha256hexOfMetaFileBytes\n" (digest of the encrypted bytes on disk)
+// DESIGN DECISION (brief silent): "filename:sha256hexOfMetaFileBytes\n" (digest of the encrypted
+// bytes on disk, so the list can be checked without the master key)
 int sefs_list_format_line(const char *filename, const unsigned char digest[SEFS_DIGEST_LEN],
                           char *out, size_t out_size)
 {

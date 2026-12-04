@@ -3,11 +3,11 @@
 This document is meant to be enough to write a compatible reader or writer in any language.
 In our code the layouts are in `src/sefs_format.c`; encryption and HMAC are in `src/sefs_fs.c`.
 
-**[PROVISIONAL]** marks our own decision where the brief is silent. It may change when the
-lecturer answers (see section 11). Everything else comes from the brief.
+**[DESIGN DECISION]** marks our own choice where the brief is silent. These choices are final;
+section 11 lists each one with its justification. Everything else comes from the brief.
 
 Conventions: offsets and sizes are in bytes and start at 0. "Hex" means two characters per byte,
-written in lowercase and accepted in either case when read **[PROVISIONAL]**. Text is ASCII and
+written in lowercase and accepted in either case when read **[DESIGN DECISION]**. Text is ASCII and
 lines end with LF (0x0A). "Alphanumeric" is `[a-zA-Z0-9]`.
 
 ## 1. Store directory
@@ -18,7 +18,7 @@ One flat directory holds everything:
 |---|---|---|
 | `passwd` | users, text | 3 |
 | `master.key` | master key and IV, 32 raw bytes | 4 |
-| `sefs.list` **[PROVISIONAL name]** | master file list, text | 5 |
+| `sefs.list` **[DESIGN DECISION]** | master file list, text | 5 |
 | `<filename>.meta` | one encrypted meta file per SEFS file | 6 |
 | `<chunk name>` | one file per chunk, no extension | 7 |
 
@@ -33,7 +33,7 @@ if there is no `.meta` file. An empty `sefs.list` means "no files".
 |---|---|
 | Username | alphanumeric, 6-31 characters |
 | Password | alphanumeric or one of `@#$%&*()-+=`, 9-31 characters |
-| SEFS filename **[PROVISIONAL]** | alphanumeric or `.` `_` `-`, 1-64 characters, not `.` or `..` |
+| SEFS filename **[DESIGN DECISION]** | alphanumeric or `.` `_` `-`, 1-64 characters, not `.` or `..` |
 | Chunk name | alphanumeric, 1-20 characters, not the reserved word `NULL` |
 
 Our writer picks chunk names of exactly 20 random characters, each equally likely, that are not in
@@ -48,14 +48,14 @@ One line per user:
 | Field | Meaning | Length |
 |---|---|---|
 | saltHex | 32 random bytes, new for every password | 64 hex characters |
-| hashHex | PBKDF2 output, 20 bytes **[PROVISIONAL length]** | 40 hex characters |
+| hashHex | PBKDF2 output, 20 bytes **[DESIGN DECISION]** | 40 hex characters |
 
     hash = PBKDF2-HMAC-SHA1(password bytes without NUL, the 32 RAW salt bytes, 20000 iterations, 20 bytes)
 
-The salt goes into PBKDF2 as raw bytes, not as hex text. **[PROVISIONAL]** LF endings (a CR before LF
+The salt goes into PBKDF2 as raw bytes, not as hex text. **[DESIGN DECISION]** LF endings (a CR before LF
 is tolerated on read); a username may appear only once; malformed lines are skipped on login.
 
-## 4. `master.key` **[PROVISIONAL]**
+## 4. `master.key` **[DESIGN DECISION]**
 
 Exactly 32 raw bytes:
 
@@ -71,12 +71,12 @@ One line per SEFS file, in no required order, no duplicates:
     filename:digestHex LF
 
 `digestHex` is 64 hex characters: SHA-256 of the bytes of `<filename>.meta` **as stored on disk, i.e.
-encrypted** **[PROVISIONAL]**. A trailing CR is tolerated. Any malformed or duplicate line makes the
+encrypted** **[DESIGN DECISION]**. A trailing CR is tolerated. Any malformed or duplicate line makes the
 whole list invalid.
 
 ## 6. `<filename>.meta`
 
-### Plaintext **[PROVISIONAL]**
+### Plaintext **[DESIGN DECISION]**
 
 ASCII lines `key=value` LF, with no spaces, no blank lines, no NUL, nothing after the last line, and
 exactly in this order:
@@ -108,7 +108,7 @@ The 16-byte IV is the complete first counter block, incremented as a 128-bit big
 (OpenSSL `EVP_aes_128_ctr`). No header, no padding, and the IV is not stored in the file: the meta
 file is exactly as long as its plaintext. Every meta file starts again from the same master IV.
 
-## 7. Chunk file **[PROVISIONAL layout]**
+## 7. Chunk file **[DESIGN DECISION]**
 
 Always exactly **1065** bytes:
 
@@ -130,14 +130,14 @@ Every chunk except the last is full (size 1024). The last one holds the rest. Th
 the next field of chunk i is the name of chunk i+1 in the meta. A file with one chunk (simplified
 SEFS) has `start` = `end` and next = `NULL`.
 
-## 8. Chunk HMAC **[PROVISIONAL input]**
+## 8. Chunk HMAC **[DESIGN DECISION]**
 
     hmac = HMAC-SHA256(key = the 16-byte chunk key, message = IV || next field (21) || size (4) || ciphertext (1024))
 
 The message is the complete chunk file, all 1065 bytes. The result is stored in the meta file, not in
 the chunk file.
 
-## 9. Empty file **[PROVISIONAL]**
+## 9. Empty file **[DESIGN DECISION]**
 
 No chunk files. The meta plaintext is exactly:
 
@@ -157,35 +157,38 @@ It still has a `.meta` file and a line in `sefs.list`.
 4. For each chunk: compare its HMAC, then check next and size against the meta, then decrypt.
 5. Join the first `size` bytes of every chunk.
 
-Limits of our program, not of the format **[PROVISIONAL]**: 16 MiB per SEFS file, per meta file and for
+Limits of our program, not of the format **[DESIGN DECISION]**: 16 MiB per SEFS file, per meta file and for
 `sefs.list`.
 
 Known weaknesses of the format, for the report:
 
 - Under CTR, reusing the single master IV for every meta file reuses the keystream (NIST SP 800-38A
-  requires unique counter blocks). This follows the brief and was raised with the lecturer.
+  requires unique counter blocks). This is kept exactly as the brief specifies and documented as a
+  limitation; a per-file IV is listed as future work.
 - The digests in `sefs.list` have no key, so someone who can write to the store can change a meta file
   and recompute its digest.
 - `master.key` is stored next to the data it protects.
 
-## 11. Open questions for the lecturer
+## 11. Design decisions where the brief is silent
 
-Until they are answered, the answers below are ours. Other groups may have chosen differently.
+The lecturer's brief does not fix these details and no clarification will be given, so the choices
+below are final. They are marked **[DESIGN DECISION]** in this document and
+`DESIGN DECISION (brief silent)` in the code. Other groups may have chosen differently.
 
-1. Hex in lowercase or uppercase? (we write lowercase, read both)
-2. Length of the PBKDF2 output? (20 bytes)
-3. `passwd` line endings, and what to do with duplicate usernames? (LF; refuse)
-4. The official master key file, loader and generator: what is its layout? (key then IV, 32 raw bytes)
-5. Chunk file: field widths, byte order and encoding of the size, and how `NULL` is written? (section 7)
-6. What exactly does the chunk HMAC cover, and with which key? (whole chunk file, chunk key)
-7. Meta file: text or binary, field order, encoding of keys and HMACs? (section 6)
-8. Are the chunk keys protected only by the meta encryption? (yes)
-9. Empty file: zero chunks or one empty chunk? (zero chunks)
-10. Master file list: its name, its separator, and is the digest over the encrypted or plain meta?
-    (`sefs.list`, `:`, encrypted)
-11. Which characters and length are allowed in filenames? (section 2)
-12. Writing past the end of a file: error or fill the gap? (error; position = size appends)
-13. One master IV for all meta files reuses the CTR keystream: is that intended? (we follow the brief)
+| Topic | Our choice | Justification |
+|---|---|---|
+| Hex case | write lowercase, accept either case on read | matches OpenSSL's hex output; tolerant reading helps interoperability |
+| PBKDF2 output length | 20 bytes (40 hex characters) | natural output size of PBKDF2-HMAC-SHA1 named in the brief |
+| `passwd` details | LF line endings (CR tolerated), duplicate username refused | Linux norm; one user must map to one password |
+| `master.key` layout | 32 raw bytes: 16-byte key then 16-byte IV (section 4) | brief says binary 128-bit key and IV; simplest layout |
+| Chunk file and meta layout | sections 6 and 7 | holds every field the brief lists, in the brief's order |
+| Chunk HMAC scope | the whole chunk file, keyed with the chunk key (section 8) | also protects IV, next pointer and size, stronger than ciphertext only |
+| Chunk key protection | only by the meta encryption | the brief stores chunk keys in the meta and encrypts the meta |
+| Empty file | 0 chunks, `start` = `end` = `NULL` (section 9) | consistent with "minimum number of chunks" |
+| Write past the end | error (-1); position = size appends | consistent with the 1/-1 convention; no undefined gap content |
+| Master file list | `sefs.list`, `filename:digestHex`, digest over the encrypted meta (section 5) | the list can be checked without the master key |
+| SEFS filenames | `[a-zA-Z0-9._-]`, 1-64 characters, not `.` or `..` (section 2) | safe as a file name in one flat directory |
+| One master IV for all meta files | **kept exactly as the brief specifies** | documented as a limitation (section 10); a per-file IV is future work |
 
 ## 12. Worked example
 
@@ -283,3 +286,67 @@ To check the example with the OpenSSL command line, after saving the hex as file
     # chunk: compute the HMAC, then decrypt the content
     openssl dgst -sha256 -mac HMAC -macopt hexkey:01a85d1ae668c2d4580ee28300de6738 NMiY612y4smv9ougzysn
     tail -c +42 NMiY612y4smv9ougzysn | openssl enc -d -aes-128-ctr -K 01a85d1ae668c2d4580ee28300de6738 -iv 50dc56f7641dacd044b2dc662c182113 | head -c 11
+
+## 13. Event log (Part B)
+
+Not part of the store format: an optional, metadata-only audit trail used as the dataset for the
+Part B anomaly detector. Code: `src/sefs_log.c`, hooked into the nine file functions in
+`src/sefs_fs.c`. Column details: `docs/DATA_DICTIONARY.md`.
+
+**Switching it on.** Logging is off unless the environment variable `SEFS_EVENT_LOG` holds a file path
+(for example `store/events.csv`). With it unset or empty, no file is created and SEFS behaves exactly
+as before. If `SEFS_SIM_TIME` holds a non-negative number, it is used as the timestamp instead of the
+clock, so a simulator can replay a long timeline quickly.
+
+**File.** CSV, ASCII, LF line endings, created with mode 0600. The creating call writes the header and
+its own line in one `write()`; every later call opens the file with `O_APPEND` and writes its line with
+one `write()`, so lines from concurrent processes do not interleave. A symbolic link at the log path is
+not followed. Header:
+
+    ts,user_pseudo,op,file_pseudo,position,length,bytes,result,duration_us
+
+**One line per call.** Each call to `create_file`, `delete_file`, `encrypt_file`, `decrypt_file`,
+`read_from_file`, `write_to_file`, `file_size`, `file_integrity_check` or `system_health_check` appends
+exactly one line, whether it succeeds or fails. Real output of the `sefs` tool in a throwaway store
+(`SEFS_SIM_TIME=1700000000.5` for the first four calls, the real clock for the last two):
+
+    ts,user_pseudo,op,file_pseudo,position,length,bytes,result,duration_us
+    1700000000.500,8c6be022e0004a59,create,5eeafc2556b50933,,,0,ok,14461
+    1700000000.500,8c6be022e0004a59,write,5eeafc2556b50933,0,11,11,ok,21318
+    1700000000.500,8c6be022e0004a59,read,5eeafc2556b50933,3,6,6,ok,5266
+    1700000000.500,8c6be022e0004a59,size,5eeafc2556b50933,,,0,auth_fail,9247
+    1796384745.738,8c6be022e0004a59,check,5eeafc2556b50933,,,0,ok,5591
+    1796384745.749,8c6be022e0004a59,size,40a94c9b7428b3de,,,0,not_found,9239
+
+(create `notes.txt`; write `hello world` at 0; read 6 bytes at 3; size with a wrong password; integrity
+check; size of a file that does not exist.)
+
+**Pseudonyms.** User and file names are never written. Each is replaced by
+
+    k      = HMAC-SHA256(key = master key (16 bytes), message = "sefs-log-pseudonym-v1")
+    pseudo = first 16 hex characters (lowercase) of HMAC-SHA256(key = k, message = name bytes)
+
+The same name always gets the same pseudonym under the same master key; without the master key a
+guessed name cannot be checked against the log. Unknown or invalid names are pseudonymised the same
+way (names longer than 4096 bytes are cut there first). `-` is written when there is no name
+(`system_health_check`) or `master.key` cannot be read.
+
+**Result classification.** After a failure, SEFS repeats its checks in the same order as the real
+gate (inputs, password, file list, meta digest, owner, position, chunks) to name the cause. This
+only labels the log line; the function's return value has already been decided and is not changed.
+
+**Never logged:** plaintext, anything derived from content, passwords, keys, real user names, real
+file names, the output path of `decrypt_file`.
+
+**Failures of the logger** (cannot open or write the file, no master key) are ignored silently and
+`errno` is restored: logging can never change a function's result.
+
+**Known limits.**
+
+- If two processes create the log at the same moment, the second may append its line before the
+  first writes the header line (only possible for the very first line).
+- Pseudonyms change when `master.key` changes, so logs from different stores cannot be joined.
+- A failed call is classified by repeating the checks, so a wrong password costs a second PBKDF2 run
+  when logging is on. `duration_us` measures only the operation itself, not this classification.
+- `ts` comes from the wall clock and can go backwards if the system clock is changed;
+  `duration_us` uses the monotonic clock.
