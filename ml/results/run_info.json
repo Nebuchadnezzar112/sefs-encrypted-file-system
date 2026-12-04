@@ -1,0 +1,155 @@
+{
+  "mode": "full",
+  "generated": "2026-12-04T17:06:46",
+  "git": {
+    "commit": "d63ed87266ce01179fe709994af8bb8fb8fceb9e",
+    "dirty": true
+  },
+  "python": "3.12.3",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "packages": {
+    "numpy": "2.2.6",
+    "pandas": "2.2.3",
+    "scipy": "1.15.3",
+    "scikit-learn": "1.6.1",
+    "xgboost": "2.1.4",
+    "matplotlib": "3.10.3",
+    "pytest": "8.3.5"
+  },
+  "seeds": {
+    "simulation": 7,
+    "user_split": 7,
+    "models": [
+      11,
+      22,
+      33,
+      44,
+      55
+    ],
+    "bootstrap": 0
+  },
+  "simulation": {
+    "n_users": 40,
+    "n_days": 21,
+    "events": 32040,
+    "attack_episodes": 62,
+    "episodes_per_scenario": {
+      "ransomware": 13,
+      "exfiltration": 15,
+      "off_hours": 8,
+      "probing": 11,
+      "low_slow_ransomware": 6,
+      "low_slow_exfil": 9
+    },
+    "workers": 11,
+    "execute_seconds": 1228.75,
+    "events_per_second": 26.1,
+    "unexpected_failures": 0,
+    "planned_partition_stats": {
+      "fit": {
+        "active_windows": 8026,
+        "attack_windows": 301,
+        "attack_share": 0.0375,
+        "episodes": 36
+      },
+      "val": {
+        "active_windows": 2822,
+        "attack_windows": 116,
+        "attack_share": 0.0411,
+        "episodes": 15
+      },
+      "test": {
+        "active_windows": 1385,
+        "attack_windows": 67,
+        "attack_share": 0.0484,
+        "episodes": 11
+      }
+    }
+  },
+  "evaluation": {
+    "seeds": [
+      11,
+      22,
+      33,
+      44,
+      55
+    ],
+    "n_trees": 300,
+    "small": false,
+    "split_seed": 7,
+    "split_indices": {
+      "test": [
+        5,
+        8,
+        10,
+        11,
+        12,
+        15,
+        19,
+        21,
+        30,
+        35
+      ],
+      "val": [
+        0,
+        14,
+        18,
+        22,
+        28,
+        31,
+        38,
+        39
+      ],
+      "fit": [
+        1,
+        2,
+        3,
+        4,
+        6,
+        7,
+        9,
+        13,
+        16,
+        17,
+        20,
+        23,
+        24,
+        25,
+        26,
+        27,
+        29,
+        32,
+        33,
+        34,
+        36,
+        37
+      ]
+    },
+    "split_sizes": {
+      "test": 10,
+      "val": 8,
+      "fit": 22
+    },
+    "windows": {
+      "fit": 8026,
+      "val": 2822,
+      "test": 1385
+    },
+    "attack_windows": {
+      "fit": 301,
+      "val": 116,
+      "test": 67
+    },
+    "main_experiment_seconds": 78.3,
+    "ablation_seconds": 96.4,
+    "total_seconds": 175.0
+  },
+  "step_seconds": {
+    "simulate": 1229.9,
+    "features": 4.4,
+    "train_eval": 176.1,
+    "figures+report": 0.6
+  },
+  "total_seconds": 1411.0,
+  "note": "Passwords for simulated users are random per run and never stored; names are pseudonymised. The master key is generated at run time (not seeded, by project rule). The user split is made on the simulator's user index with the simulation seed, so the split is fixed by the seed; only master keys and pseudonyms differ between runs."
+}

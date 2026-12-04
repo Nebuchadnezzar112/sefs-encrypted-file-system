@@ -1,0 +1,161 @@
+{
+  "best_ensemble": "EnsA-tuned",
+  "best_individual": "XGB",
+  "seeds": [
+    11,
+    22,
+    33,
+    44,
+    55
+  ],
+  "f1_ensemble": [
+    0.9185185185185185,
+    0.9185185185185185,
+    0.8985507246376812,
+    0.9117647058823529,
+    0.9197080291970803
+  ],
+  "f1_individual": [
+    0.9104477611940298,
+    0.9117647058823529,
+    0.8970588235294118,
+    0.8955223880597015,
+    0.9343065693430657
+  ],
+  "mean_f1_difference": 0.0035920497491179317,
+  "paired_t_p": 0.5220317412056904,
+  "wilcoxon_p": 0.4375,
+  "mcnemar": [
+    {
+      "seed": 11,
+      "ensemble_right_only": 2,
+      "individual_right_only": 1,
+      "p": 1.0
+    },
+    {
+      "seed": 22,
+      "ensemble_right_only": 3,
+      "individual_right_only": 2,
+      "p": 1.0
+    },
+    {
+      "seed": 33,
+      "ensemble_right_only": 1,
+      "individual_right_only": 1,
+      "p": 1.0
+    },
+    {
+      "seed": 44,
+      "ensemble_right_only": 4,
+      "individual_right_only": 2,
+      "p": 0.6875
+    },
+    {
+      "seed": 55,
+      "ensemble_right_only": 1,
+      "individual_right_only": 3,
+      "p": 0.625
+    }
+  ],
+  "bootstrap_f1_diff_ci95": [
+    -0.015448585231193959,
+    0.03604103811584822
+  ],
+  "extras_first_seed": {
+    "rule_thresholds": {
+      "writes_at_0": 20.0,
+      "bytes_read": 70456.0,
+      "failures": 4.0,
+      "hour_rarity": 0.981018686502177,
+      "n_events": null
+    },
+    "ensA_weights": {
+      "LR": 0.0,
+      "RF": 0.5,
+      "XGB": 0.5
+    },
+    "stack_coef": {
+      "LR": 1.5216868570962583,
+      "RF": 5.866972250596208,
+      "XGB": 3.38700651023629
+    }
+  },
+  "run": {
+    "seeds": [
+      11,
+      22,
+      33,
+      44,
+      55
+    ],
+    "n_trees": 300,
+    "small": false,
+    "split_seed": 7,
+    "split_indices": {
+      "test": [
+        5,
+        8,
+        10,
+        11,
+        12,
+        15,
+        19,
+        21,
+        30,
+        35
+      ],
+      "val": [
+        0,
+        14,
+        18,
+        22,
+        28,
+        31,
+        38,
+        39
+      ],
+      "fit": [
+        1,
+        2,
+        3,
+        4,
+        6,
+        7,
+        9,
+        13,
+        16,
+        17,
+        20,
+        23,
+        24,
+        25,
+        26,
+        27,
+        29,
+        32,
+        33,
+        34,
+        36,
+        37
+      ]
+    },
+    "split_sizes": {
+      "test": 10,
+      "val": 8,
+      "fit": 22
+    },
+    "windows": {
+      "fit": 8026,
+      "val": 2822,
+      "test": 1385
+    },
+    "attack_windows": {
+      "fit": 301,
+      "val": 116,
+      "test": 67
+    },
+    "main_experiment_seconds": 78.3,
+    "ablation_seconds": 96.4,
+    "total_seconds": 175.0
+  }
+}
