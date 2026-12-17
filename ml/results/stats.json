@@ -11,38 +11,38 @@
   "f1_ensemble": [
     0.9185185185185185,
     0.9185185185185185,
-    0.8985507246376812,
-    0.9117647058823529,
-    0.9197080291970803
+    0.9104477611940298,
+    0.9253731343283582,
+    0.9117647058823529
   ],
   "f1_individual": [
+    0.8905109489051095,
+    0.9312977099236641,
+    0.8888888888888888,
     0.9104477611940298,
-    0.9117647058823529,
-    0.8970588235294118,
-    0.8955223880597015,
-    0.9343065693430657
+    0.8970588235294118
   ],
-  "mean_f1_difference": 0.0035920497491179317,
-  "paired_t_p": 0.5220317412056904,
-  "wilcoxon_p": 0.4375,
+  "mean_f1_difference": 0.013283701200134779,
+  "paired_t_p": 0.12902017787090916,
+  "wilcoxon_p": 0.125,
   "mcnemar": [
     {
       "seed": 11,
-      "ensemble_right_only": 2,
-      "individual_right_only": 1,
-      "p": 1.0
+      "ensemble_right_only": 6,
+      "individual_right_only": 2,
+      "p": 0.2890625
     },
     {
       "seed": 22,
-      "ensemble_right_only": 3,
-      "individual_right_only": 2,
-      "p": 1.0
+      "ensemble_right_only": 1,
+      "individual_right_only": 3,
+      "p": 0.625
     },
     {
       "seed": 33,
-      "ensemble_right_only": 1,
+      "ensemble_right_only": 4,
       "individual_right_only": 1,
-      "p": 1.0
+      "p": 0.375
     },
     {
       "seed": 44,
@@ -52,14 +52,14 @@
     },
     {
       "seed": 55,
-      "ensemble_right_only": 1,
-      "individual_right_only": 3,
+      "ensemble_right_only": 3,
+      "individual_right_only": 1,
       "p": 0.625
     }
   ],
   "bootstrap_f1_diff_ci95": [
-    -0.015448585231193959,
-    0.03604103811584822
+    -0.008325224724307278,
+    0.07202307328757998
   ],
   "extras_first_seed": {
     "rule_thresholds": {
@@ -71,13 +71,13 @@
     },
     "ensA_weights": {
       "LR": 0.0,
-      "RF": 0.5,
-      "XGB": 0.5
+      "RF": 0.6,
+      "XGB": 0.4
     },
     "stack_coef": {
-      "LR": 1.5216868570962583,
-      "RF": 5.866972250596208,
-      "XGB": 3.38700651023629
+      "LR": 1.380362607390082,
+      "RF": 6.0373262339185665,
+      "XGB": 3.4281618750423717
     }
   },
   "run": {
@@ -154,8 +154,8 @@
       "val": 116,
       "test": 67
     },
-    "main_experiment_seconds": 78.3,
-    "ablation_seconds": 96.4,
-    "total_seconds": 175.0
+    "main_experiment_seconds": 68.8,
+    "ablation_seconds": 75.6,
+    "total_seconds": 144.7
   }
 }

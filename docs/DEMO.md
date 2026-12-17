@@ -16,9 +16,24 @@ targets; the whole script fits in about 2 minutes. If time is short, skip steps 
 | 7 | `build/sefs size alice2024 report.txt`<br>`build/sefs check alice2024 report.txt` | "The size is now 2,515. The integrity check recomputes the SHA-256 of the meta file against the master file list, and the HMAC-SHA256 of every chunk with its key." | 12 |
 | 8 | `f=$(find $SEFS_STORE -size 1065c \| head -1)`<br>`head -c 8 /dev/zero \| dd of=$f bs=1 seek=500 conv=notrunc status=none`<br>`build/sefs check alice2024 report.txt; echo exit=$?`<br>`build/sefs read alice2024 report.txt 0 2515; echo exit=$?` | "Now an attacker overwrites 8 bytes inside a chunk file on disk. The HMAC no longer matches, so the check fails, and any read that touches the damaged chunk is refused. A read only checks the chunks it needs, so it never returns tampered bytes." | 20 |
 | 9 | `build/sefs health; echo exit=$?` | "The system health check verifies every file in the store and reports that the store is not healthy." | 8 |
-| 10 | (show `ml/results/f1_bars.png` or the RESULTS.md table) | "Part B: SEFS can log metadata only, with no content and no keys. We simulated 40 users with attacks and compared single models with ensembles. The tuned ensemble reached F1 0.913 and the best single model, XGBoost, 0.910. That difference is not statistically significant (paired t-test p = 0.52), so we do not claim that the ensemble is better." | 15 |
+| 10 | (show `ml/results/f1_bars.png` or the RESULTS.md table) | "Part B: SEFS can log metadata only, with no content and no keys. We simulated 40 users with attacks and compared single models with ensembles. The tuned ensemble reached F1 0.917 and the best single model, XGBoost, 0.904. That difference is not statistically significant (paired t-test p = 0.13), so we do not claim that the ensemble is better." | 15 |
 
 **Cleanup:** `unset SEFS_PASSWORD; rm -rf /tmp/sefs-demo`
 
 **Backup:** if anything goes wrong live, run `./run_all.sh --no-valgrind`. Its step 4 runs the same
 demo automatically and checks every result.
+
+## Optional: the same demo in the GUI
+
+For an audience that prefers a picture to a terminal: `make && python3 gui/app.py`, then open
+http://localhost:8080 (works from the Windows browser under WSL). See `gui/README.md`.
+
+| # | Click | Say |
+|---|---|---|
+| 1 | **New store (keygen)**, type user `alice2024` and a password, **Register user** | "Each button runs the real `sefs` tool. The exact command is shown, with the password hidden: it goes in an environment variable." |
+| 2 | **Create file**, **Fill 2500 chars**, **Write text** | "The store view now shows three chunk files of 1,065 bytes, drawn as a chain." |
+| 3 | Click a chunk box | "Its first bytes: the random IV, the next pointer, the size, then ciphertext. The text was only A's, but the ciphertext looks random." |
+| 4 | **Read** (position 1014, length 20) | "This read crosses the border between chunk 1 and chunk 2." |
+| 5 | **Integrity check**, **Health check** | "Both lights are green." |
+| 6 | **Tamper a chunk**, then **Integrity check** and **Health check** | "8 bytes changed on disk: the HMAC no longer matches and both lights turn red." |
+| 7 | **Part B results** tab | "The metrics table and charts from ml/results." |

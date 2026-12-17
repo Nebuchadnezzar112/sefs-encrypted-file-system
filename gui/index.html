@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEFS Group 4 - demo</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#5b6475; --line:#d9dde5; --accent:#2457c5;
+          --ok:#1d7a3e; --okbg:#e3f4e8; --bad:#b3261e; --badbg:#fbe5e3; --mono:ui-monospace,Consolas,monospace; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--ink); color:#fff; padding:12px 20px; display:flex; align-items:center; gap:24px; }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  nav button { background:none; border:0; color:#c9d1e3; font:inherit; padding:6px 10px; cursor:pointer; border-radius:6px; }
+  nav button.on { background:#3a4458; color:#fff; }
+  main { padding:16px 20px; max-width:1400px; margin:auto; }
+  .grid { display:grid; grid-template-columns:minmax(330px,420px) 1fr; gap:16px; align-items:start; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+  .card h2 { font-size:14px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  label { display:block; font-size:12px; color:var(--muted); margin:6px 0 2px; }
+  input, textarea, select { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  textarea { font-family:var(--mono); height:60px; resize:vertical; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  button.act { margin-top:8px; padding:6px 12px; border:1px solid var(--accent); background:var(--accent); color:#fff;
+               border-radius:6px; font:inherit; cursor:pointer; }
+  button.act.sec { background:#fff; color:var(--accent); }
+  button.act.danger { background:var(--bad); border-color:var(--bad); }
+  button.act:disabled { opacity:.5; cursor:wait; }
+  .btns { display:flex; flex-wrap:wrap; gap:6px; }
+  .note { font-size:12px; color:var(--muted); margin:6px 0 0; }
+  .status { display:flex; gap:12px; }
+  .light { flex:1; border-radius:8px; padding:10px 12px; border:1px solid var(--line); background:#fafbfc; }
+  .light b { display:block; font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .light.ok { background:var(--okbg); border-color:var(--ok); color:var(--ok); }
+  .light.bad { background:var(--badbg); border-color:var(--bad); color:var(--bad); }
+  .light code { display:block; margin-top:4px; color:var(--ink); font-size:11px; word-break:break-all; }
+  pre, code { font-family:var(--mono); }
+  .out pre { background:#11151d; color:#d8dee9; padding:10px 12px; border-radius:8px; margin:6px 0; white-space:pre-wrap;
+             word-break:break-all; max-height:180px; overflow:auto; font-size:12.5px; }
+  .out .cmd { color:#9ecbff; } .out .err { color:#ffb4ab; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; font-weight:600; }
+  .pill.ok { background:var(--okbg); color:var(--ok); } .pill.bad { background:var(--badbg); color:var(--bad); }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  tr.sel td { background:#eef3ff; }
+  .chain { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:10px 0; }
+  .chunk { border:2px solid var(--accent); border-radius:8px; padding:8px 10px; background:#f3f6fd; cursor:pointer;
+           min-width:180px; font-size:12px; }
+  .chunk.picked { background:#dfe8fb; }
+  .chunk .nm { font-family:var(--mono); font-weight:600; font-size:12.5px; }
+  .chunk .tag { font-size:11px; color:var(--muted); }
+  .arrow { font-size:20px; color:var(--accent); padding:0 2px; }
+  .null { font-family:var(--mono); color:var(--muted); border:1px dashed var(--line); padding:6px 8px; border-radius:6px; }
+  .hex { font-family:var(--mono); font-size:12.5px; line-height:1.7; }
+  .hex span { padding:1px 0; }
+  .r-iv { background:#e6eefc; } .r-nx { background:#fff1cc; } .r-sz { background:#efe3fa; } .r-ct { background:#e3f4e8; }
+  .legend span { font-size:11px; padding:1px 6px; border-radius:4px; margin-right:6px; }
+  .pngs { display:grid; grid-template-columns:repeat(auto-fit,minmax(420px,1fr)); gap:16px; }
+  .pngs img { width:100%; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SEFS Group 4 &middot; Simulated Encrypted File System</h1>
+  <nav><button id="tab-demo" class="on" onclick="tab('demo')">SEFS demo</button>
+       <button id="tab-partb" onclick="tab('partb')">Part B results</button></nav>
+</header>
+
+<main>
+<section id="demo">
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>1 &middot; Store and user</h2>
+        <div class="btns">
+          <button class="act" onclick="go('keygen')">New store (keygen)</button>
+          <button class="act sec" onclick="go('health')">Health check</button>
+        </div>
+        <div class="row">
+          <div><label>User name (6-31 letters/digits)</label><input id="user" value="alice2024" autocomplete="off"></div>
+          <div><label>Password (9-31 chars)</label><input id="password" type="password" autocomplete="new-password"></div>
+        </div>
+        <button class="act" onclick="go('register')">Register user</button>
+        <p class="note">The password is sent to the local server only, which passes it to <code>build/sefs</code> in the
+          <code>SEFS_PASSWORD</code> environment variable. It never appears on a command line and is not stored.</p>
+      </div>
+
+      <div class="card">
+        <h2>2 &middot; File</h2>
+        <label>SEFS file name</label><input id="file" value="report.txt">
+        <div class="btns">
+          <button class="act" onclick="go('create')">Create file</button>
+          <button class="act sec" onclick="go('size')">File size</button>
+          <button class="act sec" onclick="go('check')">Integrity check</button>
+          <button class="act sec" onclick="go('delete')">Delete file</button>
+        </div>
+        <label>Text to write</label><textarea id="text"></textarea>
+        <div class="btns">
+          <button class="act sec" onclick="fill(2500)">Fill 2500 chars (3 chunks)</button>
+          <button class="act sec" onclick="$('text').value='<<HELLO CLASS>>'">Short marker</button>
+        </div>
+        <div class="row">
+          <div><label>Write at position</label><input id="wpos" type="number" min="0" value="0"></div>
+          <div style="align-self:end"><button class="act" onclick="go('write')">Write text</button></div>
+        </div>
+        <div class="row">
+          <div><label>Read position</label><input id="rpos" type="number" min="0" value="1014"></div>
+          <div><label>Length</label><input id="rlen" type="number" min="0" value="20"></div>
+          <div style="align-self:end"><button class="act" onclick="go('read')">Read</button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>3 &middot; Attack</h2>
+        <button class="act danger" onclick="go('tamper', {chunk: picked || ''})">Tamper a chunk (invert 8 bytes)</button>
+        <p class="note">Changes 8 bytes at offset 500 (inside the ciphertext) of the chunk picked in the store view,
+          or else of the newest chunk. Then run the integrity check or the health check.</p>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Status</h2>
+        <div class="status">
+          <div class="light" id="l-check"><b>Last integrity check</b><span>not run yet</span><code></code></div>
+          <div class="light" id="l-health"><b>Last health check</b><span>not run yet</span><code></code></div>
+        </div>
+      </div>
+
+      <div class="card out">
+        <h2>Last command <span id="rc"></span></h2>
+        <pre class="cmd" id="cmd">-</pre>
+        <pre id="stdout">Start with "New store (keygen)".</pre>
+      </div>
+
+      <div class="card">
+        <h2>Store view <span class="note" id="storepath"></span></h2>
+        <table id="files"><thead><tr><th>File on disk</th><th>Kind</th><th class="num">Bytes</th><th>Belongs to</th></tr></thead><tbody></tbody></table>
+        <div style="margin-top:12px" class="row">
+          <div><label>Chunk chain of SEFS file</label><select id="pick" onchange="drawChain()"></select></div>
+        </div>
+        <div class="chain" id="chain"></div>
+        <p class="note" id="chainnote"></p>
+        <div id="hexbox" class="hidden">
+          <h2 style="margin-top:14px">First 64 bytes of chunk <code id="hexname"></code></h2>
+          <div class="legend"><span class="r-iv">0-15 IV (random, plaintext)</span><span class="r-nx">16-36 next chunk name</span>
+            <span class="r-sz">37-40 content size</span><span class="r-ct">41- ciphertext (AES-128-CTR)</span></div>
+          <div class="hex" id="hex"></div>
+          <p class="note">Byte layout from docs/FORMAT.md section 7. Even a file of only "A"s gives random-looking
+            ciphertext: each chunk has its own random key and IV.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="partb" class="hidden">
+  <div class="card">
+    <h2>Test-set metrics (mean over seeds) &middot; from ml/results/metrics.csv</h2>
+    <table id="metrics"><thead></thead><tbody></tbody></table>
+    <p class="note">Thresholds chosen on validation, test users and days unseen. Full report: ml/results/RESULTS.md.</p>
+  </div>
+  <div class="pngs" id="pngs"></div>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let store = null, picked = null, resultsLoaded = false;
+
+function tab(name) {
+  for (const t of ['demo', 'partb']) {
+    $(t).classList.toggle('hidden', t !== name);
+    $('tab-' + t).classList.toggle('on', t === name);
+  }
+  if (name === 'partb' && !resultsLoaded) loadResults();
+}
+
+function fill(n) {
+  const parts = ['A'.repeat(1024), 'B'.repeat(1024), 'C'.repeat(n - 2048)];
+  $('text').value = parts.join('');
+}
+
+function bodyFor(action) {
+  const b = { user: $('user').value.trim(), password: $('password').value, file: $('file').value.trim() };
+  if (action === 'write') { b.text = $('text').value; b.pos = $('wpos').value; }
+  if (action === 'read') { b.pos = $('rpos').value; b.len = $('rlen').value; }
+  return b;
+}
+
+async function go(action, extra) {
+  const btns = document.querySelectorAll('button.act');
+  btns.forEach(b => b.disabled = true);
+  try {
+    const body = Object.assign(['keygen', 'health'].includes(action) ? {} : bodyFor(action), extra || {});
+    const r = await fetch('/api/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                             body: JSON.stringify(body) });
+    show(await r.json());
+    if (action === 'keygen') picked = null;
+  } catch (e) {
+    show({ ok: false, command: '(request failed)', stderr: String(e) });
+  } finally {
+    btns.forEach(b => b.disabled = false);
+    refresh();
+  }
+}
+
+function show(r) {
+  $('rc').innerHTML = r.ok ? '<span class="pill ok">exit 0 &middot; OK</span>'
+                           : '<span class="pill bad">exit ' + (r.rc ?? '-') + ' &middot; FAILED</span>';
+  $('cmd').textContent = '$ ' + (r.command || '');
+  const out = $('stdout');
+  out.textContent = [r.stdout, r.stderr].filter(Boolean).join('\n') || '(no output)';
+  out.className = r.ok ? '' : 'err';
+}
+
+function light(id, s) {
+  const el = $(id);
+  el.className = 'light' + (s ? (s.ok ? ' ok' : ' bad') : '');
+  el.querySelector('span').textContent = s ? (s.ok ? 'PASS' : 'FAIL') + (s.file ? ' - ' + s.file : '') +
+                                             ': ' + s.message.trim() : 'not run yet';
+  el.querySelector('code').textContent = s ? '$ ' + s.command : '';
+}
+
+async function refresh() {
+  store = await (await fetch('/api/store')).json();
+  $('storepath').textContent = store.store;
+  const tb = $('files').querySelector('tbody');
+  tb.innerHTML = '';
+  if (!store.exists) tb.innerHTML = '<tr><td colspan="4" class="note">no store yet: press "New store (keygen)"</td></tr>';
+  for (const f of store.files) {
+    const tr = document.createElement('tr');
+    if (f.name === picked) tr.className = 'sel';
+    for (const [v, cls] of [[f.name, ''], [f.kind, ''], [f.size, 'num'], [f.owner || '', '']]) {
+      const td = document.createElement('td'); td.textContent = v; if (cls) td.className = cls; tr.appendChild(td);
+    }
+    if (f.kind === 'chunk') { tr.style.cursor = 'pointer'; tr.onclick = () => pick(f.name); }
+    tb.appendChild(tr);
+  }
+  light('l-check', store.last_check);
+  light('l-health', store.last_health);
+  const sel = $('pick'), keep = sel.value || $('file').value.trim();
+  sel.innerHTML = '';
+  for (const n of store.sefs_files) sel.add(new Option(n, n));
+  if (store.unattributed.length) sel.add(new Option('(chunks not created through this page)', '\u0000'));
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  drawChain();
+}
+
+function drawChain() {
+  const box = $('chain'), sel = $('pick').value;
+  box.innerHTML = '';
+  if (!store || !sel) { $('chainnote').textContent = ''; return; }
+  const names = sel === '\u0000' ? store.unattributed : (store.chains[sel] || []);
+  const size = n => (store.files.find(f => f.name === n) || {}).size;
+  if (!names.length) box.innerHTML = '<span class="null">0 chunks (empty file: start = end = NULL)</span>';
+  names.forEach((n, i) => {
+    if (i) box.insertAdjacentHTML('beforeend', '<span class="arrow">&rarr;</span>');
+    const d = document.createElement('div');
+    d.className = 'chunk' + (n === picked ? ' picked' : '');
+    const role = names.length === 1 ? 'start = end' : i === 0 ? 'start' : i === names.length - 1 ? 'end' : 'chunk ' + (i + 1);
+    d.innerHTML = '<div class="nm"></div><div class="tag"></div>';
+    d.querySelector('.nm').textContent = n;
+    d.querySelector('.tag').textContent = size(n) + ' bytes · ' + (sel === '\u0000' ? 'owner unknown' : role);
+    d.onclick = () => pick(n);
+    box.appendChild(d);
+  });
+  if (names.length) box.insertAdjacentHTML('beforeend', '<span class="arrow">&rarr;</span><span class="null">NULL</span>');
+  $('chainnote').textContent = 'Order and start/end as observed by this page: new chunk files are attributed to the ' +
+    'file being written when they appear. The real chain (start, end, keys, HMACs) is in the encrypted meta file; ' +
+    'sefs has no read-only command that prints it, so nothing is decrypted here. Click a chunk to see its bytes.';
+}
+
+async function pick(name) {
+  picked = name;
+  const r = await (await fetch('/api/chunk?name=' + encodeURIComponent(name))).json();
+  if (r.error) { $('hexbox').classList.add('hidden'); return; }
+  $('hexbox').classList.remove('hidden');
+  $('hexname').textContent = r.name + ' (' + r.size + ' bytes)';
+  let html = '';
+  for (let i = 0; i < r.hex.length / 2; i++) {
+    const cls = i < 16 ? 'r-iv' : i < 37 ? 'r-nx' : i < 41 ? 'r-sz' : 'r-ct';
+    html += '<span class="' + cls + '">' + r.hex.substr(i * 2, 2) + '</span>' + ((i + 1) % 16 ? ' ' : '<br>');
+  }
+  $('hex').innerHTML = html;
+  drawChain();
+  document.querySelectorAll('#files tbody tr').forEach(tr =>
+    tr.classList.toggle('sel', tr.firstChild && tr.firstChild.textContent === name));
+}
+
+async function loadResults() {
+  const r = await (await fetch('/api/results')).json();
+  resultsLoaded = true;
+  const t = $('metrics');
+  const cols = [['model', 'Model'], ['kind', 'Kind'], ['precision_mean', 'Precision'], ['recall_mean', 'Recall'],
+                ['f1_mean', 'F1'], ['f1_std', 'F1 std'], ['pr_auc_mean', 'PR-AUC'],
+                ['false_alarms_per_1000_mean', 'False alarms / 1000'], ['val_f1_mean', 'Validation F1']];
+  t.querySelector('thead').innerHTML = '<tr>' + cols.map(([k, h], i) =>
+    '<th' + (i > 1 ? ' class="num"' : '') + '>' + h + '</th>').join('') + '</tr>';
+  const tb = t.querySelector('tbody');
+  if (!r.rows.length) tb.innerHTML = '<tr><td colspan="9" class="note">ml/results/metrics.csv not found</td></tr>';
+  for (const row of r.rows) {
+    const tr = document.createElement('tr');
+    cols.forEach(([k], i) => {
+      const td = document.createElement('td'), v = row[k];
+      td.textContent = i > 1 && v !== '' ? Number(v).toFixed(k.startsWith('false') ? 1 : 3) : v;
+      if (i > 1) td.className = 'num';
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  }
+  $('pngs').innerHTML = '';
+  for (const p of r.pngs) {
+    const img = document.createElement('img');
+    img.src = '/results/' + p; img.alt = p;
+    $('pngs').appendChild(img);
+  }
+}
+
+refresh();
+</script>
+</body>
+</html>

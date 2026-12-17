@@ -1,9 +1,9 @@
 {
   "mode": "full",
-  "generated": "2026-12-04T17:06:46",
+  "generated": "2026-12-04T17:48:22",
   "git": {
-    "commit": "d63ed87266ce01179fe709994af8bb8fb8fceb9e",
-    "dirty": true
+    "commit": "c784136222f75a1e6cdde334835ff7b32ac98021",
+    "dirty": false
   },
   "python": "3.12.3",
   "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
@@ -42,8 +42,8 @@
       "low_slow_exfil": 9
     },
     "workers": 11,
-    "execute_seconds": 1228.75,
-    "events_per_second": 26.1,
+    "execute_seconds": 94.28,
+    "events_per_second": 339.8,
     "unexpected_failures": 0,
     "planned_partition_stats": {
       "fit": {
@@ -140,16 +140,16 @@
       "val": 116,
       "test": 67
     },
-    "main_experiment_seconds": 78.3,
-    "ablation_seconds": 96.4,
-    "total_seconds": 175.0
+    "main_experiment_seconds": 68.8,
+    "ablation_seconds": 75.6,
+    "total_seconds": 144.7
   },
   "step_seconds": {
-    "simulate": 1229.9,
-    "features": 4.4,
-    "train_eval": 176.1,
+    "simulate": 95.6,
+    "features": 5.4,
+    "train_eval": 146.4,
     "figures+report": 0.6
   },
-  "total_seconds": 1411.0,
+  "total_seconds": 248.0,
   "note": "Passwords for simulated users are random per run and never stored; names are pseudonymised. The master key is generated at run time (not seeded, by project rule). The user split is made on the simulator's user index with the simulation seed, so the split is fixed by the seed; only master keys and pseudonyms differ between runs."
 }

@@ -1,12 +1,16 @@
 """Part B report: PNG figures, run_info.json and the auto-generated RESULTS.md.
 
-Figures are readable in black and white: models differ by line style, marker and hatching, not only
-by colour; heatmap cells carry their numbers.
+Every model keeps one colour in all charts. Values are printed on the charts and lines also differ by
+style and marker, so nothing depends on colour alone.
+
+    python ml/figures.py                  charts, run_info.json and RESULTS.md after a full run
+    python ml/figures.py --charts-only    redraw the charts from the saved files in ml/results/
 """
 import argparse
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import time
@@ -15,116 +19,174 @@ from importlib import metadata
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
+from matplotlib.patches import Patch  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from sklearn.metrics import precision_recall_curve  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS = ["LR", "RF", "XGB", "Rules", "EnsA-equal", "EnsA-tuned", "EnsB-stack"]
-STYLE = {   # (grey level, line style, marker, hatch)
-    "LR": ("0.55", (0, (1, 1)), "o", "...."),
-    "RF": ("0.45", (0, (5, 2)), "s", "////"),
-    "XGB": ("0.35", (0, (3, 1, 1, 1)), "^", "\\\\\\\\"),
-    "Rules": ("0.70", (0, (1, 3)), "x", "xx"),
-    "EnsA-equal": ("0.20", "-", "D", ""),
-    "EnsA-tuned": ("0.10", (0, (6, 1, 1, 1, 1, 1)), "v", "--"),
-    "EnsB-stack": ("0.0", "-", "P", "++"),
+INDIVIDUAL, ENSEMBLES = MODELS[:4], MODELS[4:]
+# One fixed colour per model, the same in every chart (an order that stays distinct for
+# colour-blind readers), plus a line style and marker so lines are never told apart by colour alone.
+STYLE = {   # (colour, line style, marker)
+    "LR": ("#257de0", (0, (4, 2)), "o"),
+    "RF": ("#f47230", (0, (6, 1.5, 1, 1.5)), "s"),
+    "XGB": ("#00b894", "-", "^"),
+    "Rules": ("#f2a600", (0, (1.5, 1.5)), "X"),
+    "EnsA-equal": ("#ee7fac", "-", "D"),
+    "EnsA-tuned": ("#008a17", (0, (6, 1.5)), "v"),
+    "EnsB-stack": ("#6a4ce2", (0, (2, 1.5)), "P"),
 }
+FULL = {"LR": "Logistic regression", "RF": "Random forest", "XGB": "XGBoost", "Rules": "Rules (baseline)",
+        "EnsA-equal": "EnsA-equal", "EnsA-tuned": "EnsA-tuned", "EnsB-stack": "EnsB-stack"}
+INK, INK2, GRID = "#191919", "#555555", "#e7e7e7"
+BLUES = LinearSegmentedColormap.from_list("recall", ["#eef5fe", "#9dc8f7", "#338ced", "#0e3d7e"])
+SCORES = "test_scores_first_seed.csv"
 PACKAGES = ["numpy", "pandas", "scipy", "scikit-learn", "xgboost", "matplotlib", "pytest"]
 
 plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False,
-                     "axes.grid": True, "grid.color": "0.88", "grid.linewidth": 0.6,
-                     "axes.axisbelow": True, "savefig.dpi": 150})
+                     "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.7, "axes.axisbelow": True,
+                     "axes.edgecolor": "#c2c2c2", "text.color": INK, "axes.labelcolor": INK2,
+                     "axes.titleweight": "bold", "axes.titlesize": 12, "axes.titlelocation": "left",
+                     "xtick.color": INK2, "ytick.color": INK2, "savefig.dpi": 200})
 
 
-def fig_pr(data, res):
-    sc = pd.read_csv(os.path.join(data, "test_scores_first_seed.csv"))
-    y = sc["label"].to_numpy()
-    fig, ax = plt.subplots(figsize=(7.8, 4.8))
-    for m in MODELS:
-        p, r, _ = precision_recall_curve(y, sc[m].to_numpy())
-        g, ls, mk, _ = STYLE[m]
-        ax.plot(r, p, color=g, linestyle=ls, linewidth=1.6, marker=mk, markersize=6,
-                markevery=max(1, len(r) // 8), label=m)
-    ax.axhline(y.mean(), color="0.6", linewidth=0.8, linestyle=":")
-    ax.text(0.55, y.mean() + 0.015, "attack rate %.3f (random guess)" % y.mean(), color="0.35", fontsize=8)
-    ax.set_xlabel("Recall")
-    ax.set_ylabel("Precision")
-    ax.set_xlim(0, 1.01)
-    ax.set_ylim(0, 1.03)
-    ax.set_title("Precision-recall curves on the test set (first seed)")
-    ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), fontsize=8, frameon=False)
+def save(fig, res, name):
     fig.tight_layout()
-    fig.savefig(os.path.join(res, "pr_curves.png"))
+    fig.savefig(os.path.join(res, name))
     plt.close(fig)
+
+
+def fig_pr(res):
+    """Two panels, so that no panel has more than four lines. XGBoost is in both for comparison."""
+    sc = pd.read_csv(os.path.join(res, SCORES))
+    y = sc["label"].to_numpy()
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.6), sharey=True)
+    for ax, models, title in ((axes[0], INDIVIDUAL, "Individual models"),
+                              (axes[1], ["XGB"] + ENSEMBLES, "Ensembles, with XGBoost")):
+        for m in models:
+            p, r, _ = precision_recall_curve(y, sc[m].to_numpy())
+            c, ls, _ = STYLE[m]
+            ax.plot(r, p, color=c, linestyle=ls, linewidth=2.2, label=FULL[m])
+        ax.axhline(y.mean(), color="#9c9c9c", linewidth=1, linestyle=":")
+        ax.text(0.02, y.mean() + 0.02, "random guess (%.3f)" % y.mean(), color=INK2, fontsize=8.5)
+        ax.set(xlabel="Recall (share of attacks caught)", xlim=(0, 1.02), ylim=(0, 1.04), title=title)
+        ax.legend(loc="center left", bbox_to_anchor=(0.02, 0.35), fontsize=9, frameon=False)
+    axes[0].set_ylabel("Precision (share of alerts that are real)")
+    save(fig, res, "pr_curves.png")
 
 
 def fig_f1(metrics, res):
-    fig, ax = plt.subplots(figsize=(7.2, 4.2))
-    x = np.arange(len(MODELS))
     m = metrics.set_index("model").loc[MODELS]
-    for i, name in enumerate(MODELS):
-        g, _, _, h = STYLE[name]
-        ax.bar(i, m.loc[name, "f1_mean"], width=0.7, color="white", edgecolor="black", hatch=h,
-               linewidth=0.8, yerr=m.loc[name, "f1_std"], capsize=4, error_kw={"elinewidth": 1})
-        ax.text(i, m.loc[name, "f1_mean"] + m.loc[name, "f1_std"] + 0.02, "%.3f" % m.loc[name, "f1_mean"],
-                ha="center", fontsize=8)
-    ax.axvline(3.5, color="0.5", linewidth=0.8, linestyle="--")
-    ax.text(1.5, 1.07, "individual", ha="center", fontsize=9, color="0.3")
-    ax.text(5.0, 1.07, "ensembles", ha="center", fontsize=9, color="0.3")
-    ax.set_xticks(x, MODELS, rotation=20)
-    ax.set_ylim(0, 1.12)
-    ax.set_ylabel("Test F1 (mean, error bar = 1 std over seeds)")
+    fig, ax = plt.subplots(figsize=(8.6, 4.6))
+    xs = [0, 1, 2, 3, 4.5, 5.5, 6.5]
+    for x, name in zip(xs, MODELS):
+        f, sd = m.loc[name, "f1_mean"], m.loc[name, "f1_std"]
+        ax.bar(x, f, width=0.72, color=STYLE[name][0], yerr=sd if sd > 0 else None, capsize=4,
+               error_kw={"elinewidth": 1.3, "ecolor": INK})
+        ax.text(x, f + sd + 0.018, "%.3f" % f, ha="center", fontsize=10.5, fontweight="bold")
+    ax.text(1.5, 1.07, "Individual models", ha="center", fontsize=10, color=INK2)
+    ax.text(5.5, 1.07, "Ensembles (models combined)", ha="center", fontsize=10, color=INK2)
+    ax.set_xticks(xs, [FULL[n].replace(" ", "\n", 1) for n in MODELS], color=INK)
+    ax.tick_params(axis="x", length=0)
+    ax.set_ylim(0, 1.13)
+    ax.set_yticks(np.arange(0, 1.01, 0.2))
+    ax.set_ylabel("Test F1 (mean of 5 seeds, bar = 1 std)" if m["n_seeds"].max() == 5 else "Test F1 (mean)")
     ax.set_title("F1 on unseen users and later days")
     ax.grid(axis="x", visible=False)
-    fig.tight_layout()
-    fig.savefig(os.path.join(res, "f1_bars.png"))
-    plt.close(fig)
+    save(fig, res, "f1_bars.png")
+
+
+def fig_seeds(per_seed, res):
+    """Every single run: shows how much the models overlap."""
+    fig, ax = plt.subplots(figsize=(8.6, 4.2))
+    for i, name in enumerate(MODELS[::-1]):
+        f = np.sort(per_seed.loc[per_seed["model"] == name, "f1"].to_numpy())
+        ax.plot([f.min(), f.max()], [i, i], color=STYLE[name][0], linewidth=2, alpha=0.45, zorder=2)
+        ax.scatter(f, [i] * len(f), s=75, color=STYLE[name][0], edgecolor="white", linewidth=1.2, zorder=3)
+        ax.plot([f.mean()] * 2, [i - 0.3, i + 0.3], color=INK, linewidth=2, zorder=4)
+        ax.text(1.0, i, "mean %.3f" % f.mean(), va="center", ha="right", fontsize=9.5,
+                transform=ax.get_yaxis_transform())
+    ax.axhline(2.5, color="#c2c2c2", linewidth=1)
+    ax.set_yticks(range(len(MODELS)), [FULL[n] for n in MODELS[::-1]], color=INK)
+    lo, hi = per_seed["f1"].min(), per_seed["f1"].max()
+    ax.set_xlim(lo - 0.02, hi + 0.25 * (hi - lo) + 0.02)
+    ax.set_xlabel("Test F1 (one dot per seed, black line = mean)")
+    ax.set_title("F1 in every repeat (five seeds per model)")
+    ax.grid(axis="y", visible=False)
+    save(fig, res, "f1_per_seed.png")
 
 
 def fig_heatmap(per, res):
     piv = per.pivot(index="model", columns="scenario", values="recall_mean").loc[MODELS]
     n = per.drop_duplicates("scenario").set_index("scenario")["test_windows"]
-    fig, ax = plt.subplots(figsize=(8.2, 4.4))
-    ax.imshow(piv.to_numpy(), cmap="Greys", vmin=0, vmax=1, aspect="auto")
+    names = {"exfiltration": "Data theft", "low_slow_exfil": "Slow\ndata theft", "ransomware": "Ransomware",
+             "low_slow_ransomware": "Slow\nransomware", "off_hours": "Off-hours", "probing": "Probing"}
+    fig, ax = plt.subplots(figsize=(8.8, 4.8))
+    im = ax.imshow(piv.to_numpy(), cmap=BLUES, vmin=0, vmax=1, aspect="auto")
     for i in range(piv.shape[0]):
         for j in range(piv.shape[1]):
             v = piv.iat[i, j]
-            ax.text(j, i, "%.2f" % v, ha="center", va="center", fontsize=8,
-                    color="white" if v > 0.55 else "black")
-    ax.set_xticks(range(piv.shape[1]), ["%s\n(n=%d)" % (c.replace("_", " "), n[c]) for c in piv.columns],
-                  fontsize=8)
-    ax.set_yticks(range(piv.shape[0]), piv.index)
+            ax.text(j, i, "%.2f" % v, ha="center", va="center", fontsize=10,
+                    color="white" if v > 0.6 else INK)
+    ax.set_xticks(range(piv.shape[1]), ["%s\n(n=%d)" % (names.get(c, c), n[c]) for c in piv.columns],
+                  fontsize=9, color=INK)
+    ax.set_yticks(range(piv.shape[0]), [FULL[m] for m in piv.index], color=INK)
+    ax.set_xticks(np.arange(-0.5, piv.shape[1]), minor=True)
+    ax.set_yticks(np.arange(-0.5, piv.shape[0]), minor=True)
     ax.grid(False)
-    ax.set_title("Recall per attack scenario (test, mean over seeds; n = test windows)")
-    fig.tight_layout()
-    fig.savefig(os.path.join(res, "scenario_recall_heatmap.png"))
-    plt.close(fig)
+    ax.grid(which="minor", color="white", linewidth=2)
+    ax.tick_params(which="both", length=0)
+    ax.spines[:].set_visible(False)
+    cb = fig.colorbar(im, ax=ax, fraction=0.035, pad=0.02)
+    cb.set_label("Recall (share caught)")
+    cb.outline.set_visible(False)
+    ax.set_title("Share of each attack type caught (n = test windows)")
+    save(fig, res, "scenario_recall_heatmap.png")
 
 
 def fig_ablation(abl, res):
-    abl = abl.copy()
-    abl["label"] = abl["change"] + "  [" + abl["model"] + "]"
-    fig, ax = plt.subplots(figsize=(8.0, 0.32 * len(abl) + 1.4))
-    y = np.arange(len(abl))[::-1]
-    hatches = {"reference": "", "drop base model": "////", "drop feature group": "....",
-               "window size": "xx"}
-    for yi, (_, r) in zip(y, abl.iterrows()):
-        ax.barh(yi, r["f1_mean"], height=0.7, color="white", edgecolor="black", linewidth=0.8,
-                hatch=hatches.get(r["ablation"], ""), xerr=r["f1_std"], capsize=3)
-        ax.text(min(r["f1_mean"] + r["f1_std"] + 0.01, 1.02), yi, "%.3f" % r["f1_mean"], va="center",
-                fontsize=7)
-    ax.set_yticks(y, abl["label"], fontsize=7.5)
-    ax.set_xlim(0, 1.1)
-    ax.set_xlabel("Test F1 (mean, error bar = 1 std over seeds)")
-    ax.set_title("Ablation: one change at a time")
-    from matplotlib.patches import Patch
-    ax.legend(handles=[Patch(facecolor="white", edgecolor="black", hatch=h, label=k)
-                       for k, h in hatches.items()], fontsize=7, loc="lower right", frameon=True)
+    heads = {"reference": "Nothing changed", "drop base model": "One model removed from EnsA-equal",
+             "drop feature group": "One feature group removed", "window size": "Different window size"}
+    fig, ax = plt.subplots(figsize=(8.8, 7.6))
+    y, ticks, labels, seen = 0.0, [], [], []
+    for kind, head in heads.items():
+        part = abl[abl["ablation"] == kind]
+        ax.text(0.005, y, head, fontweight="bold", fontsize=10, va="center")
+        y += 0.95
+        for change, g in part.groupby("change", sort=False):
+            y0 = y
+            for _, r in g.iterrows():
+                if r["model"] not in seen:
+                    seen.append(r["model"])
+                ax.barh(y, r["f1_mean"], height=0.8, color=STYLE[r["model"]][0], xerr=r["f1_std"] or None,
+                        capsize=2.5, error_kw={"elinewidth": 1.1, "ecolor": INK})
+                ax.text(r["f1_mean"] + r["f1_std"] + 0.012, y, "%.3f" % r["f1_mean"], va="center", fontsize=9)
+                y += 0.88
+            ticks.append((y0 + y - 0.88) / 2)
+            labels.append(change.replace("EnsA-equal without", "without"))
+            y += 0.28
+        y += 0.25
+    ax.set_yticks(ticks, labels, color=INK, fontsize=9.5)
+    ax.tick_params(axis="y", length=0)
+    ax.set_ylim(y - 0.2, -0.7)
+    ax.set_xlim(0, 1.06)
+    ax.set_xlabel("Test F1 (mean, bar = 1 std over seeds)")
+    ax.set_title("What happens to F1 when one thing is changed", pad=30)
+    ax.legend(handles=[Patch(facecolor=STYLE[m][0], label=FULL[m]) for m in seen], fontsize=9.5,
+              loc="lower left", bbox_to_anchor=(0, 1.0), ncol=3, frameon=False, borderaxespad=0.2)
     ax.grid(axis="y", visible=False)
-    fig.tight_layout()
-    fig.savefig(os.path.join(res, "ablation.png"))
-    plt.close(fig)
+    save(fig, res, "ablation.png")
+
+
+def draw_all(res):
+    fig_pr(res)
+    fig_f1(pd.read_csv(os.path.join(res, "metrics.csv")), res)
+    fig_seeds(pd.read_csv(os.path.join(res, "metrics_per_seed.csv")), res)
+    fig_heatmap(pd.read_csv(os.path.join(res, "per_scenario.csv")), res)
+    fig_ablation(pd.read_csv(os.path.join(res, "ablation.csv")), res)
 
 
 def git_info():
@@ -241,7 +303,7 @@ def write_results(data, res, timings, small):
                              lambda r: "%.2f" % r.infer_ms_per_1000_mean],
                    ["Model", "Precision", "Recall", "F1", "PR-AUC", "False alarms / 1000 benign",
                     "Validation F1", "Train s", "Inference ms / 1000 windows"]),
-          "", "![F1](f1_bars.png)", "", "![PR curves](pr_curves.png)", ""]
+          "", "![F1](f1_bars.png)", "", "![F1 per seed](f1_per_seed.png)", "", "![PR curves](pr_curves.png)", ""]
 
     L += ["## Ensemble vs best individual model", "",
           "- Best individual (by validation F1): **%s**; best ensemble: **%s**." % (
@@ -312,13 +374,16 @@ def main():
     ap.add_argument("--data", default=os.path.join(ROOT, "ml", "data"))
     ap.add_argument("--results", default=os.path.join(ROOT, "ml", "results"))
     ap.add_argument("--small", action="store_true")
+    ap.add_argument("--charts-only", action="store_true", help="only redraw the charts from --results")
     a = ap.parse_args()
     t0 = time.time()
-    metrics = pd.read_csv(os.path.join(a.results, "metrics.csv"))
-    fig_pr(a.data, a.results)
-    fig_f1(metrics, a.results)
-    fig_heatmap(pd.read_csv(os.path.join(a.results, "per_scenario.csv")), a.results)
-    fig_ablation(pd.read_csv(os.path.join(a.results, "ablation.csv")), a.results)
+    if a.charts_only:
+        draw_all(a.results)
+        print("charts redrawn in %s" % a.results)
+        return
+    # the scores behind the PR curves hold no user or file names: keep a copy with the results
+    shutil.copyfile(os.path.join(a.data, SCORES), os.path.join(a.results, SCORES))
+    draw_all(a.results)
 
     tpath = os.path.join(a.data, "timings.json")
     timings = json.load(open(tpath)) if os.path.exists(tpath) else {}

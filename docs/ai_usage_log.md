@@ -244,3 +244,50 @@
   only reports that the store is not healthy. Wording fixed.
 - **Note:** ml/results/run_info.json still says `"dirty": true`. It was written by the earlier full run
   (before this fix), and the full pipeline (about 24 minutes) was not rerun for packaging.
+
+## 2026-12-04 - Optional demo GUI (gui/)
+
+- **Tool:** Claude Code (Anthropic, Claude Opus 5.5).
+- **Asked:** an optional local web GUI using only the Python standard library (http.server) on
+  localhost:8080. It drives the existing build/sefs CLI with SEFS_STORE set to a temporary demo store and
+  the password only in SEFS_PASSWORD. It has buttons for keygen, register, create, write, read, size,
+  check, health and tamper; a store view with the chunk chain and a 64-byte hex dump; green/red status
+  with the exact command; and a Part B results tab. Plus gui/README.md, a DEMO.md section and a curl
+  smoke test in `make test`. No changes to src/, include/, tests/ (existing files) or ml/; no commit.
+- **Produced:** gui/app.py (server), gui/index.html (one page, inline CSS/JS, no external URLs),
+  gui/README.md, tests/test_gui.sh (35 checks), a `make test` line for it, a GUI section in docs/DEMO.md,
+  README.md (GUI row in the test table, total 697, curl in the apt line, layout entry).
+- **Choices where the request is silent (please confirm):** `sefs` has no read-only command that prints
+  a file's chunk chain, and adding one would change src/, so the chain view does not read the meta. The
+  GUI notes which chunk files appear while it writes a file and draws them in that order; the page says
+  that order and start/end are "as observed". Tested first: a write keeps existing chunk names and only
+  adds new ones, and delete removes the file's chunks, so the attribution holds for files made in the
+  page. Tamper inverts 8 bytes at offset 500 (always a real change). Text is sent to `sefs write` on stdin
+  ("-"), not as an argument. Server bound to 127.0.0.1 (reachable from Windows under WSL NAT localhost
+  forwarding); requests must be addressed to localhost, and actions must be JSON POSTs (blocks
+  cross-site form posts and DNS rebinding). A "Delete file" button was added (not requested).
+- **Checked by the AI (measured):** `make test`: test_auth 52, test_fs 150, test_full 163, test_log 118,
+  test_cli 165, test_gui 35 passed, 0 failed; 14 pytest passed. The test's password check detects a sample
+  file that contains the password. `python3 gui/app.py` served the page on port 8080.
+  `git diff` of src/, include/, existing tests/ files and ml/*.py is empty.
+- **Human checks:** (to be completed by the student)
+
+## 2026-12-17 - Publishing to GitHub: check of the project, colour charts, report update
+
+- **Tool:** Claude (Anthropic, Claude Opus 5.5), in the Claude app, working on a copy of the project.
+- **Asked:** check the whole project, put it on GitHub, run it and redraw the report charts in colour, and
+  explain in the report how the models were tested and whether the ensemble beats the individual models.
+- **Produced:** ml/figures.py (colour charts with one colour per model, a new chart f1_per_seed.png, and
+  `--charts-only`), ml/results/test_scores_first_seed.csv (scores and labels only, no names), README.md,
+  docs/DEMO.md (numbers), docs/report/ (report and slides).
+- **Results used:** ml/results/ now holds the full run of 2026-12-04 17:48 (commit c784136, clean tree). It
+  replaces the 17:06 run (F1 0.913 against 0.910, p = 0.522), which was made with uncommitted changes and
+  whose data was overwritten. The conclusion is the same: not significantly better.
+- **Checked by the AI (measured):** `./run_all.sh`: all steps passed (52 / 150 / 163 / 118 / 165 / 35 and 14
+  pytest, valgrind clean). Retraining on the saved data gave identical metrics, per-scenario and ablation
+  tables. A third full run from the simulation onwards gave EnsA-tuned 0.910, XGBoost 0.896, p = 0.051,
+  EnsA-equal 0.930, EnsB-stack 0.935. No real keys or passwords were found in the files or git history.
+- **Privacy:** at the student's request, the published copy shows the registration number instead of the
+  student's name and email, in the report and in the git author fields. This changed the commit hashes,
+  so the hash recorded in ml/results/ was updated to match. File contents of earlier commits are unchanged.
+- **Human checks:** (to be completed by the student)

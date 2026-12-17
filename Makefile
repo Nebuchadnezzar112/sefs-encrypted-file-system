@@ -41,6 +41,7 @@ build:
 test: $(TESTS) $(TOOLS)
 	@for t in $(TESTS); do echo "== $$t"; ./$$t || exit 1; done
 	@echo "== tests/test_cli.sh"; bash tests/test_cli.sh
+	@echo "== tests/test_gui.sh"; bash tests/test_gui.sh
 	@if [ -x .venv/bin/python ]; then $(MAKE) --no-print-directory ml-test; \
 	 else echo "== ml tests skipped (no .venv: run make ml-setup)"; fi
 

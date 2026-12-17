@@ -20,12 +20,12 @@ UTAMU Master's (MAIDS), Cryptosystems coursework.
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential libssl-dev valgrind bc unzip python3 python3-venv python3-pip
+sudo apt install -y build-essential libssl-dev valgrind bc unzip curl python3 python3-venv python3-pip
 ```
 
 Tested with gcc 13.3.0, OpenSSL 3.0.13, Python 3.12.3 (Ubuntu 24.04.1 under WSL2).
 `valgrind` is needed only for the memory check, `bc` only for Part B, `unzip` only to unpack the
-submission.
+zip made by `make dist`, `curl` only for the GUI smoke test.
 
 Python packages for Part B are installed into a local virtual environment `.venv` from the pinned
 `ml/requirements.txt` (numpy 2.2.6, pandas 2.2.3, scipy 1.15.3, scikit-learn 1.6.1, xgboost 2.1.4,
@@ -38,7 +38,8 @@ make ml-setup     # = python3 -m venv .venv && .venv/bin/pip install -r ml/requi
 ## 2. One command for everything
 
 ```bash
-unzip sefs-group4-submission.zip && cd sefs-group4   # the zip holds one folder, sefs-group4/
+git clone https://github.com/Nebuchadnezzar112/sefs-encrypted-file-system.git
+cd sefs-encrypted-file-system
 make ml-setup                 # optional: enables the Python tests and the Part B demo
 ./run_all.sh                  # build, all tests, valgrind, live CLI demo, Part B --small
 ./run_all.sh --no-valgrind    # the same without the slow valgrind step
@@ -66,10 +67,11 @@ Flags: `-std=c11 -Wall -Wextra -Werror`, linked with `-lcrypto`.
 | `tests/test_full.c` | Part 3: multi-chunk files, appends that reuse free space, writes in the middle, tampering | 163 |
 | `tests/test_log.c` | metadata-only event log for Part B (off by default, nothing secret logged) | 118 |
 | `tests/test_cli.sh` | the `sefs` command-line tool, interoperability fixture, tamper detection | 165 |
+| `tests/test_gui.sh` | optional demo GUI: every endpoint once, tamper turns checks red, password never logged or on a command line | 35 |
 | `ml/tests/` (pytest) | Part B: pseudonyms match the C log, user/day split and scaler, features and labels, privacy (no secrets in data, no password on any command line), end-to-end `--small` run, reproducible split | 14 |
-| **Total** | | **662** |
+| **Total** | | **697** |
 
-All 662 pass, and `make valgrind` reports no errors and no leaks (WSL2 Ubuntu 24.04, 4 Dec 2026).
+All 697 pass (the GUI suite was added after the v1.0-submission tag), and `make valgrind` reports no errors and no leaks (WSL2 Ubuntu 24.04, 4 Dec 2026).
 
 ## 4. Live CLI demo
 
@@ -89,6 +91,8 @@ build/sefs health                         # whole store
 build/sefs help                           # all subcommands
 ```
 
+Optional GUI for the same demo: `python3 gui/app.py`, then open http://localhost:8080 (see `gui/README.md`).
+
 Passwords come only from `SEFS_PASSWORD` / `SEFS_NEW_PASSWORD` or a hidden prompt, never from
 arguments, because arguments are visible in the process list and the shell history. Exit code
 0 = success, 1 = failure.
@@ -106,10 +110,32 @@ PNG figures, `run_info.json` with versions, seeds and git commit). `--out DIR` w
 The master key is random on every run (project rule), so the pseudonyms change between runs. The
 user split, the attacks and the labels are fixed by the simulation seed.
 
+To redraw the charts from the saved results, without rerunning anything:
+
+```bash
+.venv/bin/python ml/figures.py --charts-only
+```
+
 **Answer (from `ml/results/RESULTS.md`, full run):** both models were picked on the validation set. The
-best ensemble (soft voting with tuned weights, test F1 0.913 ± 0.009) is **not significantly better**
-than the best individual model (XGBoost, F1 0.910 ± 0.016): paired t-test p = 0.522, McNemar
-significant in 0 of 5 seeds, bootstrap 95 % interval of the F1 difference [-0.015, 0.036].
+best ensemble (soft voting with tuned weights, test F1 0.917 ± 0.006) is **not significantly better**
+than the best individual model (XGBoost, F1 0.904 ± 0.018): paired t-test p = 0.129, McNemar
+significant in 0 of 5 seeds, bootstrap 95 % interval of the F1 difference [-0.008, 0.072].
+
+| Model | Test F1 |
+|---|---|
+| Rules (baseline) | 0.709 |
+| Logistic regression | 0.849 |
+| Random forest | 0.879 |
+| **XGBoost** (best individual model) | **0.904** |
+| **EnsA-tuned** (ensemble chosen on validation) | **0.917** |
+| EnsB-stack | 0.928 |
+| EnsA-equal | 0.935 |
+
+![F1 of every model](ml/results/f1_bars.png)
+
+The whole pipeline was run three times. The chosen ensemble scored 0.913 / 0.917 / 0.910 and XGBoost
+0.910 / 0.904 / 0.896. The ensembles were slightly ahead on average every time, but the gap for the
+chosen one never reached p < 0.05, so combining models is promising, not proven.
 
 ## 6. Where each deliverable lives
 
@@ -121,7 +147,9 @@ significant in 0 of 5 seeds, bootstrap 95 % interval of the F1 difference [-0.01
 | Part B event log and features | `docs/DATA_DICTIONARY.md` |
 | Part B results | `ml/results/RESULTS.md` (auto-generated), plus `metrics.csv`, `per_scenario.csv`, `ablation.csv`, `stats.json`, figures |
 | AI usage log | `docs/ai_usage_log.md` (what was asked, produced and checked, per phase) |
+| Report and slides | `docs/report/` |
 | Demo script | `docs/DEMO.md` |
+| Optional demo GUI | `gui/` (`python3 gui/app.py`, see `gui/README.md`) |
 
 ## 7. Design decisions where the brief is silent
 
@@ -162,7 +190,7 @@ Part B (see the Limitations section of `ml/results/RESULTS.md`):
 - There is one data split per run. The 5 seeds vary only the models' randomness, and with 5 seeds the
   Wilcoxon test cannot go below p = 0.0625.
 - Low-and-slow exfiltration is the hardest scenario for the tree models and the ensembles (test
-  recall 0.56-0.80).
+  recall 0.55-0.87).
 
 ## 9. Repository layout
 
@@ -172,6 +200,8 @@ tests/               C tests, CLI test script, interoperability scripts
 ml/                  Part B: simulate.py, features.py, train_eval.py, figures.py, run_part_b.sh, tests/
 ml/results/          committed Part B results
 docs/                FORMAT.md, DATA_DICTIONARY.md, DEMO.md, ai_usage_log.md
+docs/report/         project report and presentation slides
+gui/                 optional demo web page (Python standard library only)
 run_all.sh           one-command build + test + demo
 Makefile             make, make test, make valgrind, make ml-setup, make ml-test, make ml-run, make dist
 ```

@@ -1,20 +1,20 @@
 ablation,change,model,f1_mean,f1_std,pr_auc_mean,pr_auc_std,delta_f1_vs_reference
-reference,"all features, 60 s windows",EnsA-tuned,0.913412,0.00887925,0.979571,0.00246491,0
-reference,"all features, 60 s windows",XGB,0.90982,0.0155807,0.978021,0.00554961,0
-drop base model,EnsA-equal without LR,EnsA-equal,0.912356,0.0107555,0.979652,0.00268312,-0.0235357
-drop base model,EnsA-equal without RF,EnsA-equal,0.939589,0.0191214,0.990531,0.00286269,0.00369794
-drop base model,EnsA-equal without XGB,EnsA-equal,0.876744,0.00390012,0.960442,0.00216847,-0.0591474
-drop feature group,without volume,EnsA-tuned,0.825133,0.0204235,0.937884,0.00834487,-0.0882796
-drop feature group,without volume,XGB,0.821293,0.0343523,0.918571,0.0157384,-0.0885269
-drop feature group,without timing,EnsA-tuned,0.872839,0.00315555,0.94412,0.00390544,-0.0405732
-drop feature group,without timing,XGB,0.856763,0.0105088,0.932601,0.00308258,-0.0530574
-drop feature group,without file,EnsA-tuned,0.915865,0.0244304,0.984388,0.00734492,0.00245329
-drop feature group,without file,XGB,0.90122,0.00558012,0.975666,0.00421414,-0.00860046
-drop feature group,without outcome,EnsA-tuned,0.828898,0.074579,0.891554,0.0472377,-0.0845143
-drop feature group,without outcome,XGB,0.821666,0.0277439,0.92027,0.010864,-0.0881544
-drop feature group,without context,EnsA-tuned,0.792233,0.0274276,0.797159,0.00168815,-0.121179
-drop feature group,without context,XGB,0.794219,0.0178803,0.787484,0.00677793,-0.115601
-window size,30 s windows,EnsA-tuned,0.932707,0.0105667,0.969044,0.00308377,0.0192948
-window size,30 s windows,XGB,0.873354,0.0191925,0.942417,0.00473536,-0.0364656
-window size,120 s windows,EnsA-tuned,0.905294,0.0262682,0.982118,0.00209813,-0.00811768
-window size,120 s windows,XGB,0.884327,0.0112835,0.95648,0.00578187,-0.0254932
+reference,"all features, 60 s windows",EnsA-tuned,0.916925,0.00602148,0.977903,0.00212693,0
+reference,"all features, 60 s windows",XGB,0.903641,0.0176393,0.973945,0.00334149,0
+drop base model,EnsA-equal without LR,EnsA-equal,0.903538,0.00753464,0.978075,0.00306696,-0.0315616
+drop base model,EnsA-equal without RF,EnsA-equal,0.935983,0.00799589,0.98731,0.00226038,0.000883257
+drop base model,EnsA-equal without XGB,EnsA-equal,0.876717,0.00734579,0.960914,0.00222592,-0.0583829
+drop feature group,without volume,EnsA-tuned,0.836951,0.0262668,0.940216,0.013597,-0.0799732
+drop feature group,without volume,XGB,0.81948,0.0156517,0.923355,0.0110412,-0.0841613
+drop feature group,without timing,EnsA-tuned,0.86706,0.0125446,0.942431,0.00345393,-0.0498649
+drop feature group,without timing,XGB,0.852255,0.0187228,0.930318,0.00314214,-0.0513862
+drop feature group,without file,EnsA-tuned,0.912026,0.0135999,0.984456,0.00304585,-0.0048982
+drop feature group,without file,XGB,0.896884,0.0100084,0.97797,0.00475716,-0.00675636
+drop feature group,without outcome,EnsA-tuned,0.858385,0.0263743,0.920259,0.00670892,-0.0585399
+drop feature group,without outcome,XGB,0.803575,0.0233392,0.917141,0.00792671,-0.100066
+drop feature group,without context,EnsA-tuned,0.780106,0.0176436,0.795986,0.0020161,-0.136818
+drop feature group,without context,XGB,0.797241,0.0037774,0.787391,0.00340998,-0.106399
+window size,30 s windows,EnsA-tuned,0.938616,0.00691361,0.969475,0.001296,0.0216916
+window size,30 s windows,XGB,0.880639,0.0191653,0.944276,0.00601474,-0.023002
+window size,120 s windows,EnsA-tuned,0.895207,0.0318417,0.981823,0.00175118,-0.0217173
+window size,120 s windows,XGB,0.882933,0.0145967,0.960308,0.00324606,-0.0207081
